@@ -158,13 +158,15 @@ export default function App() {
             </button>
           </div>
 
-          <ScoredOverlay
-            scorer={showScored ? lastScorer : null}
-            name={lastScorer === 'blue' ? config.blue.name : config.red.name}
-          />
-          <CountdownOverlay count={s.kickoffCountdown} go={goFlash} />
         </div>
       )}
+
+      {/* Game-event overlays — shown in BOTH the clean view and the dev sandbox */}
+      <ScoredOverlay
+        scorer={showScored ? lastScorer : null}
+        name={lastScorer === 'blue' ? config.blue.name : config.red.name}
+      />
+      <CountdownOverlay count={s.kickoffCountdown} go={goFlash} />
 
       {phase === 'result' && (
         <ResultScreen
