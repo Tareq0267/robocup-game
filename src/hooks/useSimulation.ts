@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { SimState, RobotParams, OverlaySettings, Vec2, TeamConfig, GoalkeeperParams, GameControllerState, GcGameState, GcSubStateType, GcSubState, GcFreeKickType, EnemyMode, GameMode } from '../simulation/types'
 import { createTeamRobots, DEFAULT_BALL, DEFAULT_GOAL, DEFAULT_OWN_GOAL, DEFAULT_FIELD_LAYOUT, DEFAULT_COURT, DEFAULT_GOAL_5V5, DEFAULT_OWN_GOAL_5V5, DEFAULT_FIELD_LAYOUT_5V5, DEFAULT_COURT_5V5, DEFAULT_OVERLAYS, DEFAULT_TEAM, DEFAULT_GC, EMPTY_GK_DEBUG } from '../simulation/config'
 import { tick, makeKickoffState } from '../simulation/engine'
+import { CLEAN_OVERLAYS } from '../game/gameConfig'
 
 const EMPTY_DEBUG = {
   distanceToBall:       0,
@@ -101,6 +102,35 @@ export function useSimulation() {
   }, [])
   const reset    = useCallback(() => setSimState(s => makeInitialState(s.gameMode)), [])
   const setGameMode = useCallback((mode: GameMode) => setSimState(makeInitialState(mode)), [])
+
+  // ── Game mode: configure a fresh match from both teams' params and kick off ──
+  // Applies Blue params to our team, Red params to the enemy team, forces auto-goal
+  // scoring + active enemy, resets the clock, and starts a 3-2-1 kickoff countdown.
+  const configureMatch = useCallback((opts: {
+    blueParams: RobotParams; blueGk: GoalkeeperParams
+    redParams:  RobotParams; redGk:  GoalkeeperParams
+  }) => setSimState(() => {
+    const init = makeInitialState('3v3')
+    const robots      = init.robots.map(r => ({ ...r, params: { ...opts.blueParams }, gkParams: { ...opts.blueGk } }))
+    const enemyRobots = init.enemyRobots.map(r => ({ ...r, params: { ...opts.redParams }, gkParams: { ...opts.redGk } }))
+    const base: SimState = {
+      ...init,
+      robots,
+      enemyRobots,
+      autoGoal:  true,
+      enemyMode: 'active',
+      overlays:  { ...CLEAN_OVERLAYS },
+    }
+    const kicked = makeKickoffState(base, { ours: 0, theirs: 0 }, 'ours')
+    return {
+      ...kicked,
+      time:             0,
+      isPlaying:        true,
+      kickoffCountdown: 3,
+      ball:             { ...kicked.ball, isStatic: true },
+      gc:               { ...kicked.gc, gameState: 'READY', kickoffSide: 'ours' },
+    }
+  }), [])
 
   // Manually score a goal — update score, freeze ball at centre, and let
   // robots walk to kickoff positions (READY state). Press play to start.
@@ -267,5 +297,6 @@ export function useSimulation() {
     setSpeed, setAutoGoal, setParam, setTeamConfig, setGKParam, setOverlay,
     setBallStatic, dragBall, dragRobot, dragEnemyRobot,
     setEnemyMode, setEnemyParam, setEnemyGKParam, setGameMode,
+    configureMatch,
   }
 }

@@ -742,7 +742,7 @@ export function tick(state: SimState, dt: number): SimState {
     ball:                 newBall,
     time:                 time + dt,
     isPlaying:            kickoffDone && !state.autoGoal ? false : state.isPlaying,
-    kickoffCountdown:     kickoffDone && state.autoGoal ? 5 : state.kickoffCountdown,
+    kickoffCountdown:     kickoffDone && state.autoGoal ? 3 : state.kickoffCountdown,
     enemyRobots:          finalEnemyRobots,
     enemyDebugs:          newEnemyDebugs,
     enemyGoalkeeperDebug: newEnemyGkDebug,
