@@ -225,16 +225,21 @@ export interface OverlaySettings {
 }
 
 // ----------------------------------------------------------------
-// BALL CONTEST — 50/50 duel resolution
-// When both teams shove the ball in opposite directions their impulses cancel
-// exactly and the ball would jam forever. So a duel is settled by a coin flip
-// weighted by push strength (equal strength = true 50/50), and the winner is
-// LATCHED for a moment — re-rolling every frame would just jitter the ball in
-// place instead of letting the winner shove it clear.
+// BALL CONTEST — a 50/50 duel, in two phases.
+//
+//  1. STANDOFF (resolved=false) — both teams really are shoving. Their impulses
+//     fight each other and the ball grinds in place. This is a genuine struggle,
+//     not a scripted one, and it's what the players see.
+//  2. BREAK (resolved=true) — the coin has landed. The winner strikes the ball
+//     and the loser is smothered: it cannot push for the rest of the timer.
+//
+// Nobody ever phases through anybody — the loser still physically blocks. The
+// duel is won by out-muscling, not by passing through.
 // ----------------------------------------------------------------
 export interface BallContest {
-  winner: 'ours' | 'enemy'
-  timer:  number   // (s) remaining hold; the winner shoves alone until it expires
+  winner:   'ours' | 'enemy'
+  timer:    number   // (s) remaining in the current phase
+  resolved: boolean  // false = still struggling, true = winner has broken through
 }
 
 // ----------------------------------------------------------------
