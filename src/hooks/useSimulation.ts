@@ -48,6 +48,7 @@ function makeInitialState(gameMode: GameMode = '3v3'): SimState {
     overlays: { ...DEFAULT_OVERLAYS },
     gc: { ...DEFAULT_GC, penalties: robots.map(() => false) },
     enemyMode:           'off',
+    enemyOverlays:       { ...DEFAULT_OVERLAYS },
     enemyRobots,
     enemyActiveIndex:    0,
     enemySwapTimer:      0,
@@ -119,7 +120,8 @@ export function useSimulation() {
       enemyRobots,
       autoGoal:  true,
       enemyMode: 'active',
-      overlays:  { ...CLEAN_OVERLAYS },
+      overlays:      { ...CLEAN_OVERLAYS },
+      enemyOverlays: { ...CLEAN_OVERLAYS },
     }
     const kicked = makeKickoffState(base, { ours: 0, theirs: 0 }, 'ours')
     return {
@@ -167,6 +169,9 @@ export function useSimulation() {
 
   const setOverlay = useCallback(<K extends keyof OverlaySettings>(key: K, value: boolean) =>
     setSimState(s => ({ ...s, overlays: { ...s.overlays, [key]: value } })), [])
+
+  const setEnemyOverlay = useCallback(<K extends keyof OverlaySettings>(key: K, value: boolean) =>
+    setSimState(s => ({ ...s, enemyOverlays: { ...s.enemyOverlays, [key]: value } })), [])
 
   const setBallStatic = useCallback((isStatic: boolean) =>
     setSimState(s => ({ ...s, ball: { ...s.ball, isStatic } })), [])
@@ -297,6 +302,6 @@ export function useSimulation() {
     setSpeed, setAutoGoal, setParam, setTeamConfig, setGKParam, setOverlay,
     setBallStatic, dragBall, dragRobot, dragEnemyRobot,
     setEnemyMode, setEnemyParam, setEnemyGKParam, setGameMode,
-    configureMatch,
+    setEnemyOverlay, configureMatch,
   }
 }

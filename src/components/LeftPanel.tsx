@@ -231,7 +231,7 @@ export default function LeftPanel({
           </div>
         )}
 
-        {tab === 'overlays' && <OverlayPanel simState={simState} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
+        {tab === 'overlays' && <OverlayPanel simState={simState} overlays={simState.overlays} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
 
         {tab === 'enemy' && (
           <div className="flex flex-col h-full">

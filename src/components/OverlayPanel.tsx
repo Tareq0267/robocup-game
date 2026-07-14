@@ -2,6 +2,7 @@ import type { OverlaySettings, SimState } from '../simulation/types'
 
 interface Props {
   simState:   SimState
+  overlays:   OverlaySettings   // which team's overlays this panel edits
   setOverlay: <K extends keyof OverlaySettings>(key: K, value: boolean) => void
   setBallStatic: (v: boolean) => void
 }
@@ -25,7 +26,7 @@ const OVERLAYS: OverlayMeta[] = [
   { key: 'showContactRange',        label: 'Contact Range Circle',   desc: 'Circle showing the range at which robot can push ball' },
 ]
 
-export default function OverlayPanel({ simState, setOverlay, setBallStatic }: Props) {
+export default function OverlayPanel({ simState, overlays, setOverlay, setBallStatic }: Props) {
   return (
     <div className="p-3 overflow-y-auto h-full space-y-2">
       {/* Ball mode */}
@@ -52,16 +53,16 @@ export default function OverlayPanel({ simState, setOverlay, setBallStatic }: Pr
         <div
           key={key}
           className="bg-[#0f1117] rounded p-2 flex items-center gap-3 cursor-pointer hover:bg-[#131820]"
-          onClick={() => setOverlay(key, !simState.overlays[key])}
+          onClick={() => setOverlay(key, !overlays[key])}
         >
           <div
             className={`w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
-              simState.overlays[key]
+              overlays[key]
                 ? 'bg-[#3b82f6] border-[#3b82f6]'
                 : 'border-[#334155] bg-transparent'
             }`}
           >
-            {simState.overlays[key] && (
+            {overlays[key] && (
               <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
               </svg>

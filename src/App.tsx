@@ -131,7 +131,7 @@ export default function App() {
             </div>
             <TeamPanel
               simState={s} team="enemy" side="right" accent={RED_ACCENT} label={config.red.name}
-              setOverlay={sim.setOverlay} setBallStatic={sim.setBallStatic}
+              setOverlay={sim.setEnemyOverlay} setBallStatic={sim.setBallStatic}
             />
           </div>
         </>

@@ -92,7 +92,7 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
     }
   })
 
-  if (state.overlays.showBallVelocity) drawBallVelocity(ctx, state, scz, tc)
+  if (state.overlays.showBallVelocity || state.enemyOverlays.showBallVelocity) drawBallVelocity(ctx, state, scz, tc)
   drawBall(ctx, state, scz, tc)
 
   // Draw robots (striker style or GK style based on role)
@@ -109,14 +109,49 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
     }
   })
 
-  // Draw enemy robots (red team)
+  // Draw enemy robots (red team) + their own overlays
   if (state.enemyMode !== 'off') {
+    const eo        = state.enemyOverlays
+    const enemyGoal = state.ownGoal   // enemy attacks our (left) goal
+
+    // Enemy overlays (under enemy robots) — reuse the same helpers, aimed at ownGoal
+    state.enemyRobots.forEach((robot, i) => {
+      if (robot.role === 'goalkeeper') {
+        if (eo.showFOVCone) {
+          const [rx, ry] = tc(robot.pos.x, robot.pos.y)
+          const halfFOV  = robot.gkParams.fieldOfView / 2
+          const range    = 2.8 * scz
+          const start    = -(robot.orientation + halfFOV)
+          const end      = -(robot.orientation - halfFOV)
+          ctx.beginPath(); ctx.moveTo(rx, ry); ctx.arc(rx, ry, range, start, end); ctx.closePath()
+          if (state.enemyGoalkeeperDebug.canSeeBall) {
+            ctx.fillStyle = 'rgba(249,115,22,0.07)'; ctx.strokeStyle = 'rgba(249,115,22,0.35)'
+          } else {
+            ctx.fillStyle = 'rgba(168,85,247,0.10)'; ctx.strokeStyle = 'rgba(168,85,247,0.45)'
+          }
+          ctx.lineWidth = 1; ctx.fill(); ctx.stroke()
+        }
+      } else {
+        const debug    = state.enemyDebugs[i]
+        const isActive = state.enemyActiveIndex === i
+        if (eo.showFOVCone)                         drawFOVCone(ctx, robot, debug, scz, tc)
+        if (eo.showChaseDistanceCircle && isActive) drawChaseCircle(ctx, robot, state.ball, scz, tc)
+        if (eo.showAlignmentLine && isActive)       drawAlignmentLine(ctx, robot, state.ball, enemyGoal, scz, tc)
+        if (eo.showShootAngleCone && isActive)      drawShootCone(ctx, robot, state.ball, enemyGoal, scz, tc)
+        if (eo.showContactRange)                    drawContactRange(ctx, robot, state.ball, scz, tc)
+        if (eo.showTangentVector && debug.tangentialDir)
+          drawVector(ctx, robot.pos, debug.tangentialDir, scz, tc, '#eab308', 'tangent')
+        if (eo.showRadialVector && debug.radialDir)
+          drawVector(ctx, robot.pos, debug.radialDir, scz, tc, '#22d3ee', 'radial')
+      }
+    })
+
     let eStrikerNum = 0
     state.enemyRobots.forEach((robot, i) => {
       const isActive = robot.role === 'striker' && state.enemyActiveIndex === i
       const label = robot.role === 'goalkeeper' ? 'EK' : `E${++eStrikerNum}`
-      drawEnemyRobot(ctx, robot, isActive, scz, tc)
-      if (state.overlays.showStateLabel) drawEnemyLabel(ctx, robot, label, scz, tc)
+      drawEnemyRobot(ctx, robot, isActive, eo.showOrientationArrow, scz, tc)
+      if (eo.showStateLabel) drawEnemyLabel(ctx, robot, label, scz, tc)
     })
   }
 
@@ -540,7 +575,7 @@ const ENEMY_ACCENT = '#fca5a5'   // red-300 — highlight stripe
 
 function drawEnemyRobot(
   ctx: CanvasRenderingContext2D,
-  robot: Robot, isActive: boolean,
+  robot: Robot, isActive: boolean, showTargetOri: boolean,
   sc: number, tc: (x: number, y: number) => [number, number],
 ) {
   const [rx, ry] = tc(robot.pos.x, robot.pos.y)
@@ -584,6 +619,16 @@ function drawEnemyRobot(
     ctx.beginPath()
     ctx.arc(rx, ry - BODY_WIDTH * sc / 2 - 10, 3, 0, Math.PI * 2)
     ctx.fillStyle = ENEMY_ACCENT; ctx.fill()
+  }
+
+  if (showTargetOri) {
+    const canvAng = -robot.orientation
+    const lineLen = (BODY_DEPTH * 0.9 + 0.3) * sc
+    const ex = rx + Math.cos(canvAng) * lineLen
+    const ey = ry + Math.sin(canvAng) * lineLen
+    ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(ex, ey)
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1
+    ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([])
   }
 }
 

@@ -261,6 +261,7 @@ export interface SimState {
   gc:              GameControllerState
   // ── Enemy team ─────────────────────────────────────────────
   enemyMode:            EnemyMode
+  enemyOverlays:        OverlaySettings   // Red team's own overlay toggles
   enemyRobots:          Robot[]
   enemyActiveIndex:     number
   enemySwapTimer:       number

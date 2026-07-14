@@ -46,7 +46,7 @@ export default function DebugPanel({ simState, setParam, setTeamConfig, setGKPar
       <div className="flex-1 overflow-hidden">
         {tab === 'state'    && <StateTab      simState={simState} robotIndex={0} />}
         {tab === 'params'   && <ParameterPanel params={simState.robots[0].params} team={simState.team} gkParams={gkRobot.gkParams} setParam={setParam} setTeamConfig={setTeamConfig} setGKParam={setGKParam} />}
-        {tab === 'overlays' && <OverlayPanel  simState={simState} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
+        {tab === 'overlays' && <OverlayPanel  simState={simState} overlays={simState.overlays} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
       </div>
     </div>
   )

@@ -163,7 +163,7 @@ export default function TeamPanel({
       <div className="flex-1 overflow-hidden" style={contentStyle}>
         {tab === 'team'          && <TeamTab       simState={simState} team={team} />}
         {tab === 'gk'            && <GoalkeeperTab simState={simState} team={team} />}
-        {tab === 'overlays'      && <OverlayPanel  simState={simState} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
+        {tab === 'overlays'      && <OverlayPanel  simState={simState} overlays={team === 'enemy' ? simState.enemyOverlays : simState.overlays} setOverlay={setOverlay} setBallStatic={setBallStatic} />}
         {typeof tab === 'number' && <StateTab      simState={simState} robotIndex={tab} team={team} />}
       </div>
     </div>
