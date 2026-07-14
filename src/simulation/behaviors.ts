@@ -27,19 +27,25 @@ export function idleBehavior(): Vec2 {
 
 // ASSIST — inactive robot: move to support position 2m behind the ball on the
 // own-goal→ball line. Mirrors real Assist BT node (vx_limit=0.2, vy_limit=0.2,
-// dist_to_goalline=2.5). courtHalfLength = court.width / 2 (our field is 14m wide,
-// so half = 7m along the x axis).
-export function assistBehavior(robot: Robot, ball: Ball, courtHalfLength: number): Vec2 {
+// dist_to_goalline=2.5). ownGoalX is the x of the team's OWN goal line
+// (-7 for our team defending the left goal, +7 for the enemy defending the
+// right goal). Both directions are handled so the two teams stay symmetric.
+export function assistBehavior(robot: Robot, ball: Ball, ownGoalX: number): Vec2 {
   const { assistSpeed, assistBackDist, assistDistToGoalLine } = robot.params
 
-  const ownGoalX = -courtHalfLength
-  let tx         = ball.pos.x - assistBackDist
-  tx             = Math.max(tx, ownGoalX + assistDistToGoalLine)
+  // Direction from the field toward our own goal along x (-1 = own goal on left)
+  const towardOwnGoal = ownGoalX <= 0 ? -1 : 1
+
+  // Place the target assistBackDist behind the ball, toward our own goal
+  let tx = ball.pos.x + towardOwnGoal * assistBackDist
+  // Keep at least assistDistToGoalLine clearance from our own goal line
+  const clearanceX = ownGoalX - towardOwnGoal * assistDistToGoalLine
+  tx = towardOwnGoal < 0 ? Math.max(tx, clearanceX) : Math.min(tx, clearanceX)
 
   // Target y: project along the own-goal-centre → ball line to get lateral coord
-  const denom = ball.pos.x + courtHalfLength  // distance of ball from own goal line
+  const denom = ball.pos.x - ownGoalX  // signed distance of ball from own goal line
   const ty    = Math.abs(denom) > 0.05
-    ? ball.pos.y * (tx + courtHalfLength) / denom
+    ? ball.pos.y * (tx - ownGoalX) / denom
     : 0
 
   const target   = { x: tx, y: ty }

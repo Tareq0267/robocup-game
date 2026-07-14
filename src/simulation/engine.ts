@@ -2,12 +2,12 @@
 // SIMULATION ENGINE — one tick per frame
 // ================================================================
 
-import { RobotState, GoalkeeperState, type Robot, type Ball, type Goal, type Court, type SimState, type DebugData, type StateTransition, type GoalkeeperRobot, type GoalkeeperDebugData, type GcGameState, type GcSubState, type GcSubStateType } from './types'
+import { RobotState, GoalkeeperState, type Vec2, type Robot, type Ball, type Goal, type Court, type SimState, type DebugData, type StateTransition, type GoalkeeperRobot, type GoalkeeperDebugData, type GcGameState, type GcSubState, type GcSubStateType } from './types'
 import { getNextState, getInactiveState, computeAlignmentError, computeOrientationError, computeFovError, isOnCorrectSide, isAligned, isAtContactRange, isOrientationAligned, canSeeBall } from './stateMachine'
 import { searchBehavior, idleBehavior, assistBehavior, chaseBehavior, repositionBehavior, radialAdjustBehavior, readyBehavior, shootBehavior, getTargetOrientation, moveToPointBehavior } from './behaviors'
 import { goalieDecide, gkCanSeeBall, gkFovError, gkAlignmentError, ballInZone } from './goalkeeperStateMachine'
 import { gkFindBallBehavior, gkRetreatBehavior, gkAdjustBlockBehavior, gkChaseBehavior, gkKickBehavior, gkTargetOrientation } from './goalkeeperBehaviors'
-import { stepBall, applyContact, resolveOverlap, separateCircles } from './physics'
+import { stepBall, applyContacts, resolveOverlapAll, separateCircles } from './physics'
 import { add, scale, dist, rotateToward, normalize, sub } from './math'
 
 const MAX_HISTORY = 50
@@ -206,6 +206,7 @@ function tickRobot(
   robot:       Robot,
   ball:        Ball,
   goal:        Goal,
+  ownGoalX:    number,
   court:       Court,
   isActive:    boolean,
   dt:          number,
@@ -254,7 +255,7 @@ function tickRobot(
   switch (nextState) {
     case RobotState.SEARCHING:    velocity = searchBehavior();                                         break
     case RobotState.IDLE:         velocity = idleBehavior();                                           break
-    case RobotState.ASSIST:       velocity = assistBehavior(updatedRobot, ball, court.width / 2);      break
+    case RobotState.ASSIST:       velocity = assistBehavior(updatedRobot, ball, ownGoalX);              break
     case RobotState.CHASING:      velocity = chaseBehavior(updatedRobot, ball);                        break
     case RobotState.REPOSITIONING:velocity = repositionBehavior(updatedRobot, ball, goal);             break
     case RobotState.RADIAL_ADJUST:velocity = radialAdjustBehavior(updatedRobot, ball);                 break
@@ -539,7 +540,7 @@ export function tick(state: SimState, dt: number): SimState {
         : fkActive && (fkFrozen || strikerRank > 0)
           ? { frozen: fkFrozen, target: fkTargets?.[strikerRank] }
           : undefined
-      const r = tickRobot(robots[i], ball, goal, court, isActive, dt, time, state.debugs[i]?.stateHistory ?? [], fkOverride)
+      const r = tickRobot(robots[i], ball, goal, ownGoal.center.x, court, isActive, dt, time, state.debugs[i]?.stateHistory ?? [], fkOverride)
       tickedRobots[i] = r.robot
       newDebugs[i]    = r.debug
     }
@@ -644,7 +645,7 @@ export function tick(state: SimState, dt: number): SimState {
           ? { frozen: false, target: eKickoffTargets[i] }
           : undefined
         const res = tickRobot(
-          eRobots[i], ball, enemyAttackGoal, court,
+          eRobots[i], ball, enemyAttackGoal, enemyDefenseGoal.center.x, court,
           isEActive, dt, time,
           state.enemyDebugs[i]?.stateHistory ?? [],
           eFkOverride,
@@ -690,20 +691,27 @@ export function tick(state: SimState, dt: number): SimState {
     ? gkKickBehavior(toGKRobot(gkFinalRobot))
     : { x: 0, y: 0 }
 
-  let newBall = ball
-  if (activeRobot.state === RobotState.SHOOTING)       newBall = applyContact(newBall, activeRobot, activeVel)
-  if (gkFinalRobot.gkState === GoalkeeperState.KICK)   newBall = applyContact(newBall, gkFinalRobot, gkVel)
-  for (const fr of trueFinalRobots) newBall = resolveOverlap(newBall, fr)
+  // Gather every kick/shoot contact from BOTH teams, then apply them together
+  // so the outcome doesn't depend on which team is processed first (see
+  // applyContacts / resolveOverlapAll). This removes the tie-break bias that
+  // used to hand every simultaneous 50/50 to the enemy team.
+  const contacts: { robot: Robot; velocity: Vec2 }[] = []
+  if (activeRobot.state === RobotState.SHOOTING)     contacts.push({ robot: activeRobot,  velocity: activeVel })
+  if (gkFinalRobot.gkState === GoalkeeperState.KICK) contacts.push({ robot: gkFinalRobot, velocity: gkVel })
 
   if (state.enemyMode === 'active') {
     const eActive = finalEnemyRobots[newEnemyActiveIndex]
     const eGk     = finalEnemyRobots.find(r => r.role === 'goalkeeper')
-    if (eActive.state === RobotState.SHOOTING)        newBall = applyContact(newBall, eActive, shootBehavior(eActive))
-    if (eGk && eGk.gkState === GoalkeeperState.KICK) newBall = applyContact(newBall, eGk, gkKickBehavior(toGKRobot(eGk)))
+    if (eActive.state === RobotState.SHOOTING)       contacts.push({ robot: eActive, velocity: shootBehavior(eActive) })
+    if (eGk && eGk.gkState === GoalkeeperState.KICK) contacts.push({ robot: eGk,     velocity: gkKickBehavior(toGKRobot(eGk)) })
   }
-  if (state.enemyMode !== 'off') {
-    for (const er of finalEnemyRobots) newBall = resolveOverlap(newBall, er)
-  }
+
+  let newBall = applyContacts(ball, contacts)
+
+  const overlapRobots = state.enemyMode !== 'off'
+    ? [...trueFinalRobots, ...finalEnemyRobots]
+    : trueFinalRobots
+  newBall = resolveOverlapAll(newBall, overlapRobots)
 
   // Auto goal detection — check if ball would cross a goal line this frame
   if (state.autoGoal && !newBall.isStatic) {

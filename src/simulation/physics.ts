@@ -43,43 +43,49 @@ export function resolveRobotCollision(a: Robot, b: Robot, court: Court): [Robot,
 const FRICTION = 1.8   // m/s² deceleration
 const RESTITUTION = 0.6 // bounciness off walls
 
-// Apply robot→ball contact force (called when robot overlaps ball)
-export function applyContact(ball: Ball, robot: Robot, robotVelocity: Vec2): Ball {
+// Apply ALL robot→ball contacts for one frame at once. Impulses are SUMMED, so
+// the result is independent of the order robots are listed in — two robots
+// pushing the ball from opposite sides cancel out instead of the last-listed
+// team winning. Velocity is overwritten (not accumulated across frames) so a
+// single dribbling robot pushes the ball at a constant speed, as before.
+export function applyContacts(ball: Ball, contacts: { robot: Robot; velocity: Vec2 }[]): Ball {
   if (ball.isStatic) return ball
 
-  const overlap = (robot.radius + ball.radius) - dist(robot.pos, ball.pos)
-  if (overlap <= 0) return ball
-
-  // Push ball in direction of robot movement (simplified impulse)
-  const pushDir = len(robotVelocity) > 0.01
-    ? normalize(robotVelocity)
-    : normalize(sub(ball.pos, robot.pos))
-
-  const impulse = len(robotVelocity) * 1.5  // amplify slightly
-
-  return {
-    ...ball,
-    velocity: scale(pushDir, impulse),
+  let impulse: Vec2 = { x: 0, y: 0 }
+  let contacted = false
+  for (const { robot, velocity } of contacts) {
+    const overlap = (robot.radius + ball.radius) - dist(robot.pos, ball.pos)
+    if (overlap <= 0) continue
+    const pushDir = len(velocity) > 0.01
+      ? normalize(velocity)
+      : normalize(sub(ball.pos, robot.pos))
+    impulse = add(impulse, scale(pushDir, len(velocity) * 1.5))
+    contacted = true
   }
+  if (!contacted) return ball
+  return { ...ball, velocity: impulse }
 }
 
-// Separate overlapping robot and ball
-export function resolveOverlap(ball: Ball, robot: Robot): Ball {
+// Separate the ball from ALL overlapping robots at once by AVERAGING the
+// required push-out displacements. Order-independent: a ball squeezed between
+// two symmetric robots stays put instead of being flung to the last-listed
+// team's side. A single overlap just pushes the ball clear of that one robot.
+export function resolveOverlapAll(ball: Ball, robots: Robot[]): Ball {
   if (ball.isStatic) return ball
 
-  const d = dist(robot.pos, ball.pos)
-  const minDist = robot.radius + ball.radius
-
-  if (d >= minDist) return ball
-
-  const dir = d < 1e-9
-    ? { x: 1, y: 0 }
-    : normalize(sub(ball.pos, robot.pos))
-
-  return {
-    ...ball,
-    pos: add(robot.pos, scale(dir, minDist + 0.001)),
+  let push: Vec2 = { x: 0, y: 0 }
+  let count = 0
+  for (const robot of robots) {
+    const d       = dist(robot.pos, ball.pos)
+    const minDist = robot.radius + ball.radius
+    if (d >= minDist) continue
+    const dir    = d < 1e-9 ? { x: 1, y: 0 } : normalize(sub(ball.pos, robot.pos))
+    const target = add(robot.pos, scale(dir, minDist + 0.001))
+    push  = add(push, sub(target, ball.pos))
+    count += 1
   }
+  if (count === 0) return ball
+  return { ...ball, pos: add(ball.pos, scale(push, 1 / count)) }
 }
 
 // Step ball forward by dt seconds.

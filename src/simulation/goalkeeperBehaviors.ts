@@ -16,11 +16,15 @@ export function gkFindBallBehavior(): Vec2 {
 //   targetY = ball.y * distToGoalline / (ball.x - goalLineX)  (proportional lateral tracking)
 //   targetY clamped to ±penaltyAreaWidth/2
 export function gkRetreatBehavior(gk: GoalkeeperRobot, ball: Ball, ownGoal: Goal, penaltyArea: FieldZone): Vec2 {
-  const goalLineX      = ownGoal.center.x           // = -7.0
+  const goalLineX      = ownGoal.center.x            // -7.0 (ours) or +7.0 (enemy)
   const distToGoalLine = gk.params.goalLineOffset    // = 0.5 m
-  const targetX        = goalLineX + distToGoalLine  // = -6.5
+  // Direction from our goal line toward the field centre (+1 goal on left, -1 on right)
+  const towardField    = goalLineX <= 0 ? 1 : -1
+  const targetX        = goalLineX + towardField * distToGoalLine  // 0.5 m in front of the line
 
-  const ballDistFromLine = ball.pos.x - goalLineX    // ball.pos.x + 7.0 (always > 0 in normal play)
+  // Signed distance of the ball from our goal line, measured toward the field
+  // (positive in normal play for either side).
+  const ballDistFromLine = (ball.pos.x - goalLineX) * towardField
   const penaltyHalfW     = (penaltyArea.maxY - penaltyArea.minY) / 2  // = 3.0
 
   let targetY: number
@@ -72,7 +76,7 @@ export function gkAdjustBlockBehavior(
     const margin = 0.1
     const nx = gk.pos.x + vel.x * 0.1
     const ny = gk.pos.y + vel.y * 0.1
-    if (nx < goalArea.minX)            vel = { ...vel, x: Math.max(vel.x, 0) }
+    if (nx < goalArea.minX + margin)   vel = { ...vel, x: Math.max(vel.x, 0) }
     if (nx > goalArea.maxX - margin)   vel = { ...vel, x: Math.min(vel.x, 0) }
     if (ny < goalArea.minY + margin)   vel = { ...vel, y: Math.max(vel.y, 0) }
     if (ny > goalArea.maxY - margin)   vel = { ...vel, y: Math.min(vel.y, 0) }
