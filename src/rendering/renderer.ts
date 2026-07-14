@@ -101,13 +101,13 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
     if (robot.role === 'goalkeeper') {
       const gkRobot = asGKRobot(robot)
       drawGoalkeeper(ctx, gkRobot, state.overlays.showOrientationArrow, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, 'GK', scz, tc)
+      drawJerseyNumber(ctx, robot.pos, 'GK', GK_COLOR, scz, tc)
       if (state.overlays.showStateLabel) drawGoalkeeperLabel(ctx, gkRobot, scz, tc)
     } else {
       const debug    = state.debugs[i]
       const isActive = state.activeIndex === i
       drawRobot(ctx, robot, i, isActive, state.overlays.showOrientationArrow, debug, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, String(++ourStrikerNum), scz, tc)
+      drawJerseyNumber(ctx, robot.pos, String(++ourStrikerNum), PLAYER_COLORS[i] ?? '#3b82f6', scz, tc)
       if (state.overlays.showStateLabel) drawStateLabel(ctx, robot, i, isActive, scz, tc)
     }
   })
@@ -155,7 +155,7 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
       const isGk     = robot.role === 'goalkeeper'
       const jersey   = isGk ? 'GK' : String(++eStrikerNum)
       drawEnemyRobot(ctx, robot, isActive, eo.showOrientationArrow, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, jersey, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, jersey, isGk ? ENEMY_ACCENT : ENEMY_BASE, scz, tc)
       if (eo.showStateLabel) drawEnemyLabel(ctx, robot, isGk ? 'EK' : `E${jersey}`, scz, tc)
     })
   }
@@ -427,22 +427,24 @@ function drawBall(
 }
 
 // ── Jersey number — always-on player ID drawn centred on the robot ──
+// Coloured to match the robot's own team/player colour, with a thin dark
+// halo just for legibility against the field/body.
 function drawJerseyNumber(
   ctx: CanvasRenderingContext2D,
-  pos: { x: number; y: number }, text: string,
+  pos: { x: number; y: number }, text: string, color: string,
   sc: number, tc: (x: number, y: number) => [number, number],
 ) {
   const [rx, ry] = tc(pos.x, pos.y)
-  const size = Math.max(11, 0.2 * sc)
+  const size = Math.max(10, 0.14 * sc)
   ctx.save()
-  ctx.font         = `bold ${size}px ui-monospace, monospace`
+  ctx.font         = `${size}px ui-monospace, monospace`
   ctx.textAlign    = 'center'
   ctx.textBaseline = 'middle'
   ctx.lineJoin     = 'round'
-  ctx.lineWidth    = Math.max(2.5, size * 0.26)
-  ctx.strokeStyle  = 'rgba(0,0,0,0.9)'
+  ctx.lineWidth    = Math.max(1.5, size * 0.14)
+  ctx.strokeStyle  = 'rgba(0,0,0,0.55)'
   ctx.strokeText(text, rx, ry)
-  ctx.fillStyle    = '#ffffff'
+  ctx.fillStyle    = color
   ctx.fillText(text, rx, ry)
   ctx.restore()
 }
