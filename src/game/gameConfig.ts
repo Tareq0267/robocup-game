@@ -60,6 +60,7 @@ export function resolveTeam(t: TeamSetup): { params: RobotParams; gkParams: Goal
 export interface GameConfig {
   durationSec: number
   useKickoff:  boolean   // enable the coin-flip + kickoff-freeze rule
+  useTimeouts: boolean   // enable the trailing-team comeback timeout
   blue:        TeamSetup
   red:         TeamSetup
 }
@@ -70,9 +71,28 @@ export function makeDefaultGameConfig(): GameConfig {
   return {
     durationSec: 120,
     useKickoff:  true,
+    useTimeouts: true,
     blue: makeTeamSetup('Blue'),
     red:  makeTeamSetup('Red'),
   }
+}
+
+// ----------------------------------------------------------------
+// TIMEOUT — the trailing team's one comeback lever.
+// Callable only in the post-goal window, only by the side that is strictly
+// behind, once per match. They get TIMEOUT_SECONDS to re-tune at most
+// TIMEOUT_MAX_CHANGES of their params — a targeted adaptation, not a respec.
+// (Most params are strictly better when maxed, so an unlimited re-tune would
+// just be an "undo" button; the change cap is what keeps it a real decision.)
+// ----------------------------------------------------------------
+export const TIMEOUT_SECONDS     = 60
+export const TIMEOUT_MAX_CHANGES = 2
+
+// Which side, if any, is strictly trailing right now.
+export function trailingSide(score: { ours: number; theirs: number }): 'blue' | 'red' | null {
+  if (score.ours   < score.theirs) return 'blue'
+  if (score.theirs < score.ours)   return 'red'
+  return null
 }
 
 export function formatDuration(sec: number): string {

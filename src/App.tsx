@@ -7,8 +7,10 @@ import GameHud          from './components/GameHud'
 import CountdownOverlay from './components/CountdownOverlay'
 import ScoredOverlay    from './components/ScoredOverlay'
 import CoinFlipOverlay  from './components/CoinFlipOverlay'
+import TimeoutOverlay   from './components/TimeoutOverlay'
 import ResultScreen     from './components/ResultScreen'
-import { makeDefaultGameConfig, resolveTeam, BLUE_ACCENT, RED_ACCENT, type GameConfig } from './game/gameConfig'
+import { makeDefaultGameConfig, resolveTeam, trailingSide, BLUE_ACCENT, RED_ACCENT, type GameConfig } from './game/gameConfig'
+import type { RobotParams } from './simulation/types'
 
 type Phase = 'setup' | 'coinflip' | 'match' | 'result'
 
@@ -24,6 +26,14 @@ export default function App() {
   const [goFlash, setGoFlash] = useState(false)
   const [lastScorer, setLastScorer] = useState<'blue' | 'red' | null>(null)
   const [coinResult, setCoinResult] = useState<'ours' | 'theirs'>('ours')
+
+  // ── Timeout: one per team per match, trailing side only ────────
+  // liveParams tracks each team's CURRENT params — they drift from `config`
+  // once a timeout is taken, and `config` stays pristine so a rematch starts
+  // from the original setup rather than inheriting mid-match adjustments.
+  const [timeoutUsed,   setTimeoutUsed]   = useState<{ blue: boolean; red: boolean }>({ blue: false, red: false })
+  const [activeTimeout, setActiveTimeout] = useState<'blue' | 'red' | null>(null)
+  const [liveParams,    setLiveParams]    = useState<{ blue: RobotParams; red: RobotParams } | null>(null)
 
   const overtimeBase = useRef<{ ours: number; theirs: number } | null>(null)
   const prevScore    = useRef<{ ours: number; theirs: number }>({ ours: 0, theirs: 0 })
@@ -44,10 +54,30 @@ export default function App() {
     setWentToOvertime(false)
     setLastScorer(null)
     setDev(false)
+    setTimeoutUsed({ blue: false, red: false })
+    setActiveTimeout(null)
+    setLiveParams({ blue: blue.params, red: red.params })
     overtimeBase.current = null
     prevScore.current = { ours: 0, theirs: 0 }
     setPhase('match')
   }, [config, sim])
+
+  // ── Timeout: freeze the match and open the panel ───────────────
+  const callTimeout = useCallback((side: 'blue' | 'red') => {
+    sim.pause()
+    setActiveTimeout(side)
+  }, [sim])
+
+  // Apply the (at most 2) adjustments and un-pause. resume() is used rather
+  // than play() so a running 3-2-1 kickoff countdown isn't skipped.
+  const endTimeout = useCallback((side: 'blue' | 'red', final: RobotParams) => {
+    const resolved = resolveTeam({ name: '', params: final })
+    sim.applyTeamParams(side === 'blue' ? 'ours' : 'enemy', resolved.params, resolved.gkParams)
+    setLiveParams(p => (p ? { ...p, [side]: final } : p))
+    setTimeoutUsed(u => ({ ...u, [side]: true }))
+    setActiveTimeout(null)
+    sim.resume()
+  }, [sim])
 
   // With kickoff enabled, run the coin toss first; otherwise start straight away.
   const startMatch = useCallback(() => {
@@ -132,6 +162,14 @@ export default function App() {
   // SCORED banner shows during the post-goal kickoff walk (READY, countdown not yet running).
   const showScored = phase === 'match' && s.gc.gameState === 'READY' && s.kickoffCountdown === 0 && lastScorer !== null
 
+  // The post-goal window spans the walk-back AND the 3-2-1 — gameState stays
+  // READY through both, flipping to PLAY only when the countdown hits zero.
+  // Requiring lastScorer also excludes the opening kickoff (nobody has scored).
+  const postGoal        = phase === 'match' && s.gc.gameState === 'READY' && lastScorer !== null
+  const trailing        = trailingSide(s.score)   // at most one side is ever eligible
+  const canCallTimeout  = config.useTimeouts && postGoal && activeTimeout === null
+    && trailing !== null && !timeoutUsed[trailing]
+
   return (
     <div
       data-theme="dark"
@@ -204,6 +242,33 @@ export default function App() {
         name={lastScorer === 'blue' ? config.blue.name : config.red.name}
       />
       <CountdownOverlay count={s.kickoffCountdown} go={goFlash} />
+
+      {/* Timeout call — only the trailing team, only in the post-goal window */}
+      {canCallTimeout && trailing && (
+        <div className="absolute inset-x-0 bottom-8 z-40 flex justify-center">
+          <button
+            onClick={() => callTimeout(trailing)}
+            className="rounded-xl border-2 px-6 py-3 text-sm font-bold uppercase tracking-wide shadow-2xl backdrop-blur transition-all hover:scale-105"
+            style={{
+              borderColor: trailing === 'blue' ? BLUE_ACCENT : RED_ACCENT,
+              background:  (trailing === 'blue' ? BLUE_ACCENT : RED_ACCENT) + '33',
+              color:       '#fff',
+            }}
+          >
+            ⏱ {trailing === 'blue' ? config.blue.name : config.red.name} — call timeout
+            <span className="ml-2 font-normal normal-case text-white/60">(1 left)</span>
+          </button>
+        </div>
+      )}
+
+      {activeTimeout && liveParams && (
+        <TimeoutOverlay
+          side={activeTimeout}
+          name={activeTimeout === 'blue' ? config.blue.name : config.red.name}
+          params={liveParams[activeTimeout]}
+          onDone={final => endTimeout(activeTimeout, final)}
+        />
+      )}
 
       {phase === 'result' && (
         <ResultScreen

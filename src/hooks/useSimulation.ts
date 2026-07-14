@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import type { SimState, RobotParams, OverlaySettings, Vec2, TeamConfig, GoalkeeperParams, GameControllerState, GcGameState, GcSubStateType, GcSubState, GcFreeKickType, EnemyMode, GameMode } from '../simulation/types'
+import type { SimState, Robot, RobotParams, OverlaySettings, Vec2, TeamConfig, GoalkeeperParams, GameControllerState, GcGameState, GcSubStateType, GcSubState, GcFreeKickType, EnemyMode, GameMode } from '../simulation/types'
 import { createTeamRobots, DEFAULT_BALL, DEFAULT_GOAL, DEFAULT_OWN_GOAL, DEFAULT_FIELD_LAYOUT, DEFAULT_COURT, DEFAULT_GOAL_5V5, DEFAULT_OWN_GOAL_5V5, DEFAULT_FIELD_LAYOUT_5V5, DEFAULT_COURT_5V5, DEFAULT_OVERLAYS, DEFAULT_TEAM, DEFAULT_GC, EMPTY_GK_DEBUG } from '../simulation/config'
 import { tick, makeKickoffState } from '../simulation/engine'
 import { CLEAN_OVERLAYS } from '../game/gameConfig'
@@ -101,6 +101,21 @@ export function useSimulation() {
     return { ...s, isPlaying: true }
   }), [])
   const pause = useCallback(() => setSimState(s => ({ ...s, isPlaying: false })), [])
+
+  // Un-pause WITHOUT touching the GC state. Unlike play(), this preserves a
+  // running kickoff countdown / READY walk — used to come back from a timeout.
+  const resume = useCallback(() => setSimState(s => ({ ...s, isPlaying: true })), [])
+
+  // Replace one team's striker + goalkeeper params wholesale (mid-match timeout
+  // adjustments). Every robot carries both sets because roles can swap.
+  const applyTeamParams = useCallback((
+    team: 'ours' | 'enemy', params: RobotParams, gkParams: GoalkeeperParams,
+  ) => setSimState(s => {
+    const retune = (r: Robot): Robot => ({ ...r, params: { ...params }, gkParams: { ...gkParams } })
+    return team === 'ours'
+      ? { ...s, robots:      s.robots.map(retune) }
+      : { ...s, enemyRobots: s.enemyRobots.map(retune) }
+  }), [])
   const step  = useCallback(() => {
     setSimState(prev => prev.isPlaying ? prev : tick(prev, (1 / 60) * prev.speed))
   }, [])
@@ -314,7 +329,8 @@ export function useSimulation() {
 
   return {
     simState,
-    play, pause, step, reset, scoreGoal, kickoff, updateGc, triggerSetPiece,
+    play, pause, resume, applyTeamParams,
+    step, reset, scoreGoal, kickoff, updateGc, triggerSetPiece,
     setSpeed, setAutoGoal, setParam, setTeamConfig, setGKParam, setOverlay,
     setBallStatic, dragBall, dragRobot, dragEnemyRobot,
     setEnemyMode, setEnemyParam, setEnemyGKParam, setGameMode,
