@@ -96,15 +96,18 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
   drawBall(ctx, state, scz, tc)
 
   // Draw robots (striker style or GK style based on role)
+  let ourStrikerNum = 0
   state.robots.forEach((robot, i) => {
     if (robot.role === 'goalkeeper') {
       const gkRobot = asGKRobot(robot)
       drawGoalkeeper(ctx, gkRobot, state.overlays.showOrientationArrow, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, 'GK', scz, tc)
       if (state.overlays.showStateLabel) drawGoalkeeperLabel(ctx, gkRobot, scz, tc)
     } else {
       const debug    = state.debugs[i]
       const isActive = state.activeIndex === i
       drawRobot(ctx, robot, i, isActive, state.overlays.showOrientationArrow, debug, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, String(++ourStrikerNum), scz, tc)
       if (state.overlays.showStateLabel) drawStateLabel(ctx, robot, i, isActive, scz, tc)
     }
   })
@@ -149,9 +152,11 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
     let eStrikerNum = 0
     state.enemyRobots.forEach((robot, i) => {
       const isActive = robot.role === 'striker' && state.enemyActiveIndex === i
-      const label = robot.role === 'goalkeeper' ? 'EK' : `E${++eStrikerNum}`
+      const isGk     = robot.role === 'goalkeeper'
+      const jersey   = isGk ? 'GK' : String(++eStrikerNum)
       drawEnemyRobot(ctx, robot, isActive, eo.showOrientationArrow, scz, tc)
-      if (eo.showStateLabel) drawEnemyLabel(ctx, robot, label, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, jersey, scz, tc)
+      if (eo.showStateLabel) drawEnemyLabel(ctx, robot, isGk ? 'EK' : `E${jersey}`, scz, tc)
     })
   }
 
@@ -419,6 +424,27 @@ function drawBall(
     ctx.beginPath(); ctx.arc(bx, by, r + 3, 0, Math.PI * 2)
     ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.5; ctx.stroke()
   }
+}
+
+// ── Jersey number — always-on player ID drawn centred on the robot ──
+function drawJerseyNumber(
+  ctx: CanvasRenderingContext2D,
+  pos: { x: number; y: number }, text: string,
+  sc: number, tc: (x: number, y: number) => [number, number],
+) {
+  const [rx, ry] = tc(pos.x, pos.y)
+  const size = Math.max(11, 0.2 * sc)
+  ctx.save()
+  ctx.font         = `bold ${size}px ui-monospace, monospace`
+  ctx.textAlign    = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin     = 'round'
+  ctx.lineWidth    = Math.max(2.5, size * 0.26)
+  ctx.strokeStyle  = 'rgba(0,0,0,0.9)'
+  ctx.strokeText(text, rx, ry)
+  ctx.fillStyle    = '#ffffff'
+  ctx.fillText(text, rx, ry)
+  ctx.restore()
 }
 
 // ── Robot rectangle (striker role) ───────────────────────────
