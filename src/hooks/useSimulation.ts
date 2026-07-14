@@ -124,8 +124,16 @@ export function useSimulation() {
       enemyOverlays: { ...CLEAN_OVERLAYS },
     }
     const kicked = makeKickoffState(base, { ours: 0, theirs: 0 }, 'ours')
+    // Mirror the enemy team onto Blue's kickoff formation (same shape, flipped
+    // across the halfway line and facing the other way) so both teams start
+    // from identical positions.
+    const mirroredEnemy = kicked.enemyRobots.map((r, i) => {
+      const src = kicked.robots[i]   // same [strikers..., GK] layout as our team
+      return { ...r, pos: { x: -src.pos.x, y: src.pos.y }, orientation: Math.PI }
+    })
     return {
       ...kicked,
+      enemyRobots:      mirroredEnemy,
       time:             0,
       isPlaying:        true,
       kickoffCountdown: 3,

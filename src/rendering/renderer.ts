@@ -29,8 +29,9 @@ const GK_STATE_COLORS: Record<string, string> = {
 
 const GK_COLOR = '#f97316'  // orange accent for goalkeeper
 
-// Player accent colours — used when robot is acting as striker
-const PLAYER_COLORS = ['#3b82f6', '#14b8a6', '#a78bfa', '#f59e0b']  // blue, teal, violet, amber
+// Our team shares a single colour — blue. (Keeper distinguished by its "GK"
+// jersey label and goal position, not by hue.)
+const OUR_COLOR = '#3b82f6'
 
 const BODY_DEPTH = 0.23   // Booster T1: 23cm front-to-back
 const BODY_WIDTH = 0.47   // Booster T1: 47cm shoulder-to-shoulder
@@ -88,7 +89,8 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
         drawVector(ctx, robot.pos, debug.tangentialDir, scz, tc, '#eab308', 'tangent')
       if (state.overlays.showRadialVector && debug.radialDir)
         drawVector(ctx, robot.pos, debug.radialDir, scz, tc, '#22d3ee', 'radial')
-      drawAssistTarget(ctx, robot, state.ball, state.court.width / 2, scz, tc, PLAYER_COLORS[i] ?? GK_COLOR)
+      if (state.overlays.showAlignmentLine)
+        drawAssistTarget(ctx, robot, state.ball, state.court.width / 2, scz, tc, OUR_COLOR)
     }
   })
 
@@ -101,13 +103,13 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
     if (robot.role === 'goalkeeper') {
       const gkRobot = asGKRobot(robot)
       drawGoalkeeper(ctx, gkRobot, state.overlays.showOrientationArrow, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, 'GK', GK_COLOR, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, 'GK', OUR_COLOR, scz, tc)
       if (state.overlays.showStateLabel) drawGoalkeeperLabel(ctx, gkRobot, scz, tc)
     } else {
       const debug    = state.debugs[i]
       const isActive = state.activeIndex === i
-      drawRobot(ctx, robot, i, isActive, state.overlays.showOrientationArrow, debug, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, String(++ourStrikerNum), PLAYER_COLORS[i] ?? '#3b82f6', scz, tc)
+      drawRobot(ctx, robot, isActive, state.overlays.showOrientationArrow, debug, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, String(++ourStrikerNum), OUR_COLOR, scz, tc)
       if (state.overlays.showStateLabel) drawStateLabel(ctx, robot, i, isActive, scz, tc)
     }
   })
@@ -155,7 +157,7 @@ export function render(ctx: CanvasRenderingContext2D, state: SimState, cw: numbe
       const isGk     = robot.role === 'goalkeeper'
       const jersey   = isGk ? 'GK' : String(++eStrikerNum)
       drawEnemyRobot(ctx, robot, isActive, eo.showOrientationArrow, scz, tc)
-      drawJerseyNumber(ctx, robot.pos, jersey, isGk ? ENEMY_ACCENT : ENEMY_BASE, scz, tc)
+      drawJerseyNumber(ctx, robot.pos, jersey, ENEMY_BASE, scz, tc)
       if (eo.showStateLabel) drawEnemyLabel(ctx, robot, isGk ? 'EK' : `E${jersey}`, scz, tc)
     })
   }
@@ -452,13 +454,13 @@ function drawJerseyNumber(
 // ── Robot rectangle (striker role) ───────────────────────────
 function drawRobot(
   ctx: CanvasRenderingContext2D,
-  robot: Robot, playerIndex: number, isActive: boolean,
+  robot: Robot, isActive: boolean,
   showTargetOri: boolean, debug: DebugData,
   sc: number, tc: (x: number, y: number) => [number, number],
 ) {
   const [rx, ry]    = tc(robot.pos.x, robot.pos.y)
-  const stateColor  = STATE_COLORS[robot.state] ?? '#60a5fa'
-  const playerColor = PLAYER_COLORS[playerIndex] ?? '#60a5fa'
+  // Whole team is one colour — the body never changes hue with state.
+  const playerColor = OUR_COLOR
   const bD = BODY_DEPTH * sc
   const bW = BODY_WIDTH * sc
 
@@ -466,8 +468,8 @@ function drawRobot(
   ctx.translate(rx, ry)
   ctx.rotate(-robot.orientation)
 
-  ctx.fillStyle   = stateColor + (isActive ? '33' : '18')
-  ctx.strokeStyle = isActive ? stateColor : stateColor + '88'
+  ctx.fillStyle   = playerColor + (isActive ? '33' : '18')
+  ctx.strokeStyle = isActive ? playerColor : playerColor + '88'
   ctx.lineWidth   = isActive ? 1.5 : 1
   ctx.fillRect(-bD / 2, -bW / 2, bD, bW)
   ctx.strokeRect(-bD / 2, -bW / 2, bD, bW)
@@ -476,12 +478,12 @@ function drawRobot(
   ctx.lineWidth   = 2.5
   ctx.beginPath(); ctx.moveTo(-bD / 2, -bW / 2); ctx.lineTo(-bD / 2, bW / 2); ctx.stroke()
 
-  ctx.strokeStyle = isActive ? stateColor : stateColor + '66'
+  ctx.strokeStyle = isActive ? playerColor : playerColor + '66'
   ctx.lineWidth   = 3
   ctx.beginPath(); ctx.moveTo(bD / 2, -bW / 2); ctx.lineTo(bD / 2, bW / 2); ctx.stroke()
 
   const tip = bW * 0.35
-  ctx.fillStyle = isActive ? stateColor : stateColor + '66'
+  ctx.fillStyle = isActive ? playerColor : playerColor + '66'
   ctx.beginPath()
   ctx.moveTo(bD / 2 + tip,  0)
   ctx.lineTo(bD / 2,       -tip * 0.55)
@@ -516,7 +518,6 @@ function drawGoalkeeper(
   sc: number, tc: (x: number, y: number) => [number, number],
 ) {
   const [rx, ry]   = tc(gk.pos.x, gk.pos.y)
-  const stateColor = GK_STATE_COLORS[gk.state] ?? GK_COLOR
   const bD = BODY_DEPTH * sc
   const bW = BODY_WIDTH * sc
 
@@ -524,22 +525,22 @@ function drawGoalkeeper(
   ctx.translate(rx, ry)
   ctx.rotate(-gk.orientation)
 
-  ctx.fillStyle   = stateColor + '33'
-  ctx.strokeStyle = stateColor
+  ctx.fillStyle   = OUR_COLOR + '33'
+  ctx.strokeStyle = OUR_COLOR
   ctx.lineWidth   = 1.5
   ctx.fillRect(-bD / 2, -bW / 2, bD, bW)
   ctx.strokeRect(-bD / 2, -bW / 2, bD, bW)
 
-  ctx.strokeStyle = GK_COLOR + 'cc'
+  ctx.strokeStyle = OUR_COLOR + 'cc'
   ctx.lineWidth   = 2.5
   ctx.beginPath(); ctx.moveTo(-bD / 2, -bW / 2); ctx.lineTo(-bD / 2, bW / 2); ctx.stroke()
 
-  ctx.strokeStyle = stateColor
+  ctx.strokeStyle = OUR_COLOR
   ctx.lineWidth   = 3
   ctx.beginPath(); ctx.moveTo(bD / 2, -bW / 2); ctx.lineTo(bD / 2, bW / 2); ctx.stroke()
 
   const tip = bW * 0.35
-  ctx.fillStyle = stateColor
+  ctx.fillStyle = OUR_COLOR
   ctx.beginPath()
   ctx.moveTo(bD / 2 + tip, 0)
   ctx.lineTo(bD / 2, -tip * 0.55)
@@ -550,7 +551,7 @@ function drawGoalkeeper(
 
   ctx.beginPath()
   ctx.arc(rx, ry - BODY_WIDTH * sc / 2 - 10, 3, 0, Math.PI * 2)
-  ctx.fillStyle = GK_COLOR; ctx.fill()
+  ctx.fillStyle = OUR_COLOR; ctx.fill()
 
   if (showTargetOri) {
     const canvAng = -gk.orientation
@@ -608,7 +609,7 @@ function drawEnemyRobot(
 ) {
   const [rx, ry] = tc(robot.pos.x, robot.pos.y)
   const isGk     = robot.role === 'goalkeeper'
-  const base     = isGk ? ENEMY_GK_BASE : ENEMY_BASE
+  const base     = ENEMY_BASE   // whole enemy team shares one colour — red
   const bD = BODY_DEPTH * sc
   const bW = BODY_WIDTH * sc
 
@@ -722,9 +723,9 @@ function drawMinimap(
   ctx.stroke()
 
   // Our robots
-  state.robots.forEach((robot, i) => {
+  state.robots.forEach((robot) => {
     const [rx, ry] = tm(robot.pos.x, robot.pos.y)
-    const col = robot.role === 'goalkeeper' ? GK_COLOR : (PLAYER_COLORS[i] ?? '#3b82f6')
+    const col = OUR_COLOR
     ctx.beginPath(); ctx.arc(rx, ry, 3, 0, Math.PI * 2)
     ctx.fillStyle = col; ctx.fill()
     const ex = rx + Math.cos(-robot.orientation) * 5

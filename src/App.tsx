@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSimulation } from './hooks/useSimulation'
 import SimCanvas    from './components/SimCanvas'
-import ControlBar   from './components/ControlBar'
 import TeamPanel    from './components/TeamPanel'
 import SetupScreen      from './components/SetupScreen'
 import GameHud          from './components/GameHud'
@@ -20,7 +19,6 @@ export default function App() {
   const [winner,  setWinner]  = useState<'blue' | 'red' | null>(null)
   const [wentToOvertime, setWentToOvertime] = useState(false)
   const [dev,     setDev]     = useState(false)
-  const [lightMode, setLightMode] = useState(false)
   const [focusedRobot, setFocusedRobot] = useState<number | null>(null)
   const [goFlash, setGoFlash] = useState(false)
   const [lastScorer, setLastScorer] = useState<'blue' | 'red' | null>(null)
@@ -100,41 +98,31 @@ export default function App() {
 
   return (
     <div
-      data-theme={dev && lightMode ? 'light' : 'dark'}
+      data-theme="dark"
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#060606]"
     >
       {dev ? (
         // ── Developer sandbox — Blue player tabs | field | Red player tabs ──
-        <>
-          <ControlBar
-            simState={s}
-            play={sim.play} pause={sim.pause} step={sim.step} reset={sim.reset}
-            setSpeed={sim.setSpeed}
-            setGameMode={sim.setGameMode}
-            lightMode={lightMode}
-            toggleTheme={() => setLightMode(m => !m)}
+        <div className="flex flex-1 overflow-hidden">
+          <TeamPanel
+            simState={s} team="ours" side="left" accent={BLUE_ACCENT} label={config.blue.name}
+            setOverlay={sim.setOverlay} setBallStatic={sim.setBallStatic}
+            onFocusChange={setFocusedRobot}
           />
-          <div className="flex flex-1 overflow-hidden">
-            <TeamPanel
-              simState={s} team="ours" side="left" accent={BLUE_ACCENT} label={config.blue.name}
-              setOverlay={sim.setOverlay} setBallStatic={sim.setBallStatic}
-              onFocusChange={setFocusedRobot}
-            />
-            <div className="relative flex-1 overflow-hidden">
-              <SimCanvas simState={s} focusedRobot={focusedRobot} dragBall={sim.dragBall} dragRobot={sim.dragRobot} dragEnemyRobot={sim.dragEnemyRobot} />
-              <button
-                onClick={() => setDev(false)}
-                className="absolute right-3 top-3 z-20 rounded-lg border border-white/20 bg-black/60 px-3 py-1.5 text-xs font-semibold text-white/85 backdrop-blur hover:bg-black/80"
-              >
-                ← Back to Game
-              </button>
-            </div>
-            <TeamPanel
-              simState={s} team="enemy" side="right" accent={RED_ACCENT} label={config.red.name}
-              setOverlay={sim.setEnemyOverlay} setBallStatic={sim.setBallStatic}
-            />
+          <div className="relative flex-1 overflow-hidden">
+            <SimCanvas simState={s} focusedRobot={focusedRobot} dragBall={sim.dragBall} dragRobot={sim.dragRobot} dragEnemyRobot={sim.dragEnemyRobot} />
+            <button
+              onClick={() => setDev(false)}
+              className="absolute right-3 top-3 z-20 rounded-lg border border-white/20 bg-black/60 px-3 py-1.5 text-xs font-semibold text-white/85 backdrop-blur hover:bg-black/80"
+            >
+              ← Back to Game
+            </button>
           </div>
-        </>
+          <TeamPanel
+            simState={s} team="enemy" side="right" accent={RED_ACCENT} label={config.red.name}
+            setOverlay={sim.setEnemyOverlay} setBallStatic={sim.setBallStatic}
+          />
+        </div>
       ) : (
         // ── Clean game view ────────────────────────────────────────
         <div className="relative flex-1 overflow-hidden">
