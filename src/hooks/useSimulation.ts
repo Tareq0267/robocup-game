@@ -34,6 +34,7 @@ function makeInitialState(gameMode: GameMode = '3v3'): SimState {
     team:        { ...DEFAULT_TEAM },
     goalkeeperDebug: { ...EMPTY_GK_DEBUG, stateHistory: [] },
     ball:        { ...DEFAULT_BALL },
+    ballContest: null,
     goal:        is5v5 ? { ...DEFAULT_GOAL_5V5 }         : { ...DEFAULT_GOAL },
     ownGoal:     is5v5 ? { ...DEFAULT_OWN_GOAL_5V5 }     : { ...DEFAULT_OWN_GOAL },
     fieldLayout: is5v5 ? { ...DEFAULT_FIELD_LAYOUT_5V5 } : { ...DEFAULT_FIELD_LAYOUT },

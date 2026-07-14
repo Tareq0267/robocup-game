@@ -7,10 +7,21 @@ import { getNextState, getInactiveState, computeAlignmentError, computeOrientati
 import { searchBehavior, idleBehavior, assistBehavior, chaseBehavior, repositionBehavior, radialAdjustBehavior, readyBehavior, shootBehavior, getTargetOrientation, moveToPointBehavior } from './behaviors'
 import { goalieDecide, gkCanSeeBall, gkFovError, gkAlignmentError, ballInZone } from './goalkeeperStateMachine'
 import { gkFindBallBehavior, gkRetreatBehavior, gkAdjustBlockBehavior, gkChaseBehavior, gkKickBehavior, gkTargetOrientation } from './goalkeeperBehaviors'
-import { stepBall, applyContacts, resolveOverlapAll, separateCircles } from './physics'
-import { add, scale, dist, rotateToward, normalize, sub } from './math'
+import { stepBall, contactImpulse, applyImpulse, resolveOverlapAll, separateCircles } from './physics'
+import { add, scale, dist, rotateToward, normalize, sub, fromAng } from './math'
 
 const MAX_HISTORY = 50
+
+// A robot is "contesting" the ball when it is within this margin of touching it.
+// Slightly beyond contact range, so a robot that's a hair off the ball but still
+// clearly fighting for it counts as part of the scrum.
+const CONTEST_MARGIN = 0.20  // (m)
+
+// How long the winner of a 50/50 keeps the loser smothered. Must be long enough
+// for the winner to actually drive the ball out of the scrum — too short and the
+// coin re-rolls while both are still on the ball, which is a random walk on the
+// spot (i.e. the stalemate all over again).
+const CONTEST_HOLD = 1.0  // (s)
 
 // How far outside the field boundary robots are allowed to walk (to reach corner/sideline balls)
 const ROBOT_FIELD_PADDING = 1.0
@@ -104,6 +115,7 @@ export function makeKickoffState(
     score,
     robots:         newRobots,
     ball:           { ...state.ball, pos: { x: 0, y: 0 }, velocity: { x: 0, y: 0 } },
+    ballContest:    null,
     activeIndex:    strikerIdxs[0],
     swapTimer:      0,
     gkSwapCooldown: 0,
@@ -409,7 +421,9 @@ function tickGoalkeeper(
 // ----------------------------------------------------------------
 // Main tick — updates all three robots + ball + coordination
 // ----------------------------------------------------------------
-export function tick(state: SimState, dt: number): SimState {
+// rng is injectable purely so tests can drive the 50/50 duel deterministically
+// (and check it really is 50/50). Gameplay just uses Math.random.
+export function tick(state: SimState, dt: number, rng: () => number = Math.random): SimState {
   // ── Kickoff countdown (auto-play after goal when autoGoal is on) ──
   if (state.kickoffCountdown > 0) {
     const remaining = state.kickoffCountdown - dt
@@ -691,26 +705,131 @@ export function tick(state: SimState, dt: number): SimState {
     ? gkKickBehavior(toGKRobot(gkFinalRobot))
     : { x: 0, y: 0 }
 
-  // Gather every kick/shoot contact from BOTH teams, then apply them together
-  // so the outcome doesn't depend on which team is processed first (see
-  // applyContacts / resolveOverlapAll). This removes the tie-break bias that
-  // used to hand every simultaneous 50/50 to the enemy team.
-  const contacts: { robot: Robot; velocity: Vec2 }[] = []
-  if (activeRobot.state === RobotState.SHOOTING)     contacts.push({ robot: activeRobot,  velocity: activeVel })
-  if (gkFinalRobot.gkState === GoalkeeperState.KICK) contacts.push({ robot: gkFinalRobot, velocity: gkVel })
+  // Gather every kick/shoot contact from BOTH teams and sum each team's push.
+  // Summing (rather than applying team-by-team) keeps the result independent of
+  // processing order, so neither side wins ties just by being handled last.
+  const sumPush = (list: (Vec2 | null)[]): Vec2 =>
+    list.reduce<Vec2>((acc, v) => (v ? add(acc, v) : acc), { x: 0, y: 0 })
 
+  // Keep the robot alongside its impulse: the duel loser is excluded from the
+  // ball's overlap resolution below, so the winner can shove the ball THROUGH it.
+  const contact = (r: Robot, v: Vec2) => {
+    const imp = contactImpulse(ball, r, v)
+    return imp ? [{ robot: r, impulse: imp }] : []
+  }
+
+  const ourContacts: { robot: Robot; impulse: Vec2 }[] = [
+    ...(activeRobot.state === RobotState.SHOOTING     ? contact(activeRobot,  activeVel) : []),
+    ...(gkFinalRobot.gkState === GoalkeeperState.KICK ? contact(gkFinalRobot, gkVel)     : []),
+  ]
+
+  const enemyContacts: { robot: Robot; impulse: Vec2 }[] = []
   if (state.enemyMode === 'active') {
     const eActive = finalEnemyRobots[newEnemyActiveIndex]
     const eGk     = finalEnemyRobots.find(r => r.role === 'goalkeeper')
-    if (eActive.state === RobotState.SHOOTING)       contacts.push({ robot: eActive, velocity: shootBehavior(eActive) })
-    if (eGk && eGk.gkState === GoalkeeperState.KICK) contacts.push({ robot: eGk,     velocity: gkKickBehavior(toGKRobot(eGk)) })
+    if (eActive.state === RobotState.SHOOTING)       enemyContacts.push(...contact(eActive, shootBehavior(eActive)))
+    if (eGk && eGk.gkState === GoalkeeperState.KICK) enemyContacts.push(...contact(eGk,     gkKickBehavior(toGKRobot(eGk))))
   }
 
-  let newBall = applyContacts(ball, contacts)
+  const ourNet   = sumPush(ourContacts.map(c => c.impulse))
+  const enemyNet = sumPush(enemyContacts.map(c => c.impulse))
 
-  const overlapRobots = state.enemyMode !== 'off'
+  // ── 50/50 duel ────────────────────────────────────────────────
+  // When strikers from both teams crowd the ball they deadlock: each shoots it
+  // at the other, who is standing right there and shoots it straight back. The
+  // ball ping-pongs on the spot forever and neither side can clear it. (They
+  // rarely shoot on the SAME frame, so this can't be detected from cancelling
+  // impulses — it has to be detected from both teams simply being ON the ball.)
+  //
+  // So: whenever both teams are contesting, settle it with a coin flip weighted
+  // by kick strength — identical params give a true 50/50, but a harder kicker
+  // wins more duels — and LATCH the winner. For the length of the latch the
+  // loser can neither push the ball nor block it, so the winner genuinely drives
+  // it through and away. Re-rolling every frame would just be a random walk on
+  // the spot, which is the stalemate again.
+  const contenders = (list: Robot[]) =>
+    list.filter(r => dist(r.pos, ball.pos) <= r.radius + ball.radius + CONTEST_MARGIN)
+
+  const ourContenders   = contenders(trueFinalRobots)
+  const enemyContenders = state.enemyMode === 'active' ? contenders(finalEnemyRobots) : []
+  const contesting      = ourContenders.length > 0 && enemyContenders.length > 0
+
+  // Duel strength = the best kick among the robots on the ball.
+  const strength = (list: Robot[]) => list.reduce(
+    (best, r) => Math.max(best, r.role === 'goalkeeper' ? r.gkParams.kickSpeed : r.params.shootingSpeed), 0)
+
+  let contest  = state.ballContest
+  let justWon  = false
+  if (!contesting) {
+    contest = null                      // only one team on the ball — possession settled
+  } else if (!contest) {
+    const ourStr   = strength(ourContenders)
+    const enemyStr = strength(enemyContenders)
+    const total    = ourStr + enemyStr
+    const pOurs    = total > 1e-9 ? ourStr / total : 0.5
+    contest = { winner: rng() < pOurs ? 'ours' : 'enemy', timer: CONTEST_HOLD }
+    justWon = true
+  }
+  if (contest) {
+    const timer = contest.timer - dt
+    contest = timer > 0 ? { ...contest, timer } : null   // expired → re-roll if still contesting
+  }
+
+  // The duel winner pushes alone; the loser's shove is smothered.
+  const impulse = contest
+    ? (contest.winner === 'ours' ? ourNet : enemyNet)
+    : add(ourNet, enemyNet)
+
+  const ourTouching   = ourContacts.length   > 0
+  const enemyTouching = enemyContacts.length > 0
+
+  // Winning the duel means you get the KICK, not merely permission to push if
+  // you happen to be touching. In a scrum the two robot BODIES press together,
+  // so the winner is often held just outside contact range by the loser's body —
+  // if we waited for contact, the ball would simply sit there, pushed by nobody
+  // (the loser is smothered) and blocked by nobody. So the moment the duel is
+  // won, the winner strikes the ball: it squirts away along their shooting line,
+  // through the loser, and the scrum breaks.
+  const duelKick = justWon && contest
+    ? (() => {
+        const winners = contest.winner === 'ours' ? ourContenders : enemyContenders
+        const kicker  = winners.reduce((a, b) =>
+          dist(a.pos, ball.pos) <= dist(b.pos, ball.pos) ? a : b)
+        const power = kicker.role === 'goalkeeper'
+          ? kicker.gkParams.kickSpeed
+          : kicker.params.shootingSpeed
+        // Orientation faces the ball, and the robot is lined up behind it, so
+        // this drives the ball away from the kicker toward the goal it attacks.
+        return scale(fromAng(kicker.orientation), power * 1.5)
+      })()
+    : null
+
+  // A team may only push the ball if it isn't the smothered loser.
+  const pusherTouching = contest
+    ? (contest.winner === 'ours' ? ourTouching : enemyTouching)
+    : (ourTouching || enemyTouching)
+
+  let newBall = duelKick     ? applyImpulse(ball, duelKick)
+              : pusherTouching ? applyImpulse(ball, impulse)
+              : ball
+
+  // The duel loser also stops BLOCKING the ball. Suppressing its push is not
+  // enough on its own: overlap resolution would keep pinning the ball against
+  // the loser's body, so the winner could never drive it anywhere. Dropping the
+  // loser from the separation pass is what lets the ball be pushed THROUGH.
+  //
+  // Goalkeepers are never passed through, though — a keeper that loses a duel
+  // merely stops kicking, it still physically blocks. Otherwise a striker who
+  // won the coin could walk the ball straight through the keeper into the net.
+  const losers = contest
+    ? (contest.winner === 'ours' ? enemyContenders : ourContenders).filter(r => r.role !== 'goalkeeper')
+    : []
+  const allRobots = state.enemyMode !== 'off'
     ? [...trueFinalRobots, ...finalEnemyRobots]
     : trueFinalRobots
+  const overlapRobots = losers.length > 0
+    ? allRobots.filter(r => !losers.includes(r))
+    : allRobots
   newBall = resolveOverlapAll(newBall, overlapRobots)
 
   // Auto goal detection — check if ball would cross a goal line this frame
@@ -732,6 +851,7 @@ export function tick(state: SimState, dt: number): SimState {
         score:     newScore,
         isPlaying: true,
         ball:      { ...state.ball, pos: { x: 0, y: 0 }, velocity: { x: 0, y: 0 }, isStatic: true },
+        ballContest: null,   // ball is reset — no duel to carry over
         // Conceding team kicks off next; re-arm the freeze if kickoff is enabled.
         kickoffInProgress: state.useKickoff,
         kickoffTimer:      0,
@@ -777,6 +897,7 @@ export function tick(state: SimState, dt: number): SimState {
     swapTimer:            newSwapTimer,
     gkSwapCooldown:       newGkSwapCooldown,
     ball:                 newBall,
+    ballContest:          contest,
     time:                 time + dt,
     isPlaying:            kickoffDone && !state.autoGoal ? false : state.isPlaying,
     kickoffCountdown:     kickoffDone && state.autoGoal ? 3 : state.kickoffCountdown,

@@ -225,6 +225,19 @@ export interface OverlaySettings {
 }
 
 // ----------------------------------------------------------------
+// BALL CONTEST — 50/50 duel resolution
+// When both teams shove the ball in opposite directions their impulses cancel
+// exactly and the ball would jam forever. So a duel is settled by a coin flip
+// weighted by push strength (equal strength = true 50/50), and the winner is
+// LATCHED for a moment — re-rolling every frame would just jitter the ball in
+// place instead of letting the winner shove it clear.
+// ----------------------------------------------------------------
+export interface BallContest {
+  winner: 'ours' | 'enemy'
+  timer:  number   // (s) remaining hold; the winner shoves alone until it expires
+}
+
+// ----------------------------------------------------------------
 // ENEMY TEAM
 // ----------------------------------------------------------------
 export type EnemyMode = 'off' | 'static' | 'active'
@@ -245,6 +258,7 @@ export interface SimState {
   gkSwapCooldown:  number                 // seconds remaining before next GK role swap is allowed
   team:            TeamConfig
   ball:            Ball
+  ballContest:     BallContest | null   // active 50/50 duel, null when uncontested
   goal:            Goal            // opponent's goal (right side) — robots shoot at this
   ownGoal:         Goal            // our goal (left side) — goalkeeper defends this
   fieldLayout:     FieldLayout

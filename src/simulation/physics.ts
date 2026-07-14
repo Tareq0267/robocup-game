@@ -43,26 +43,26 @@ export function resolveRobotCollision(a: Robot, b: Robot, court: Court): [Robot,
 const FRICTION = 1.8   // m/s² deceleration
 const RESTITUTION = 0.6 // bounciness off walls
 
-// Apply ALL robot→ball contacts for one frame at once. Impulses are SUMMED, so
-// the result is independent of the order robots are listed in — two robots
-// pushing the ball from opposite sides cancel out instead of the last-listed
-// team winning. Velocity is overwritten (not accumulated across frames) so a
-// single dribbling robot pushes the ball at a constant speed, as before.
-export function applyContacts(ball: Ball, contacts: { robot: Robot; velocity: Vec2 }[]): Ball {
-  if (ball.isStatic) return ball
+// This robot's push on the ball this frame, or null if it isn't touching it.
+// The engine sums these per TEAM so it can detect a contested ball (two teams
+// shoving in opposite directions) and resolve the duel — see resolveContest.
+export function contactImpulse(ball: Ball, robot: Robot, robotVelocity: Vec2): Vec2 | null {
+  if (ball.isStatic) return null
 
-  let impulse: Vec2 = { x: 0, y: 0 }
-  let contacted = false
-  for (const { robot, velocity } of contacts) {
-    const overlap = (robot.radius + ball.radius) - dist(robot.pos, ball.pos)
-    if (overlap <= 0) continue
-    const pushDir = len(velocity) > 0.01
-      ? normalize(velocity)
-      : normalize(sub(ball.pos, robot.pos))
-    impulse = add(impulse, scale(pushDir, len(velocity) * 1.5))
-    contacted = true
-  }
-  if (!contacted) return ball
+  const overlap = (robot.radius + ball.radius) - dist(robot.pos, ball.pos)
+  if (overlap <= 0) return null
+
+  const pushDir = len(robotVelocity) > 0.01
+    ? normalize(robotVelocity)
+    : normalize(sub(ball.pos, robot.pos))
+
+  return scale(pushDir, len(robotVelocity) * 1.5)
+}
+
+// Overwrite the ball's velocity with a resolved impulse (not accumulated across
+// frames, so a single dribbling robot pushes it at a constant speed).
+export function applyImpulse(ball: Ball, impulse: Vec2): Ball {
+  if (ball.isStatic) return ball
   return { ...ball, velocity: impulse }
 }
 
