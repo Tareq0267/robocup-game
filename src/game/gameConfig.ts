@@ -59,6 +59,7 @@ export function resolveTeam(t: TeamSetup): { params: RobotParams; gkParams: Goal
 // ----------------------------------------------------------------
 export interface GameConfig {
   durationSec: number
+  useKickoff:  boolean   // enable the coin-flip + kickoff-freeze rule
   blue:        TeamSetup
   red:         TeamSetup
 }
@@ -68,6 +69,7 @@ export const DURATION_OPTIONS = [60, 120, 180, 300]
 export function makeDefaultGameConfig(): GameConfig {
   return {
     durationSec: 120,
+    useKickoff:  true,
     blue: makeTeamSetup('Blue'),
     red:  makeTeamSetup('Red'),
   }

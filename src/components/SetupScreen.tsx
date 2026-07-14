@@ -133,6 +133,36 @@ export default function SetupScreen({ config, setConfig, onStart }: Props) {
           </div>
         )}
 
+        {/* Kickoff rule — only on the first (Blue) step */}
+        {side === 'blue' && (
+          <div className="mb-4 flex flex-col items-center gap-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-[#6b7280]">Kickoff rule</span>
+              {[true, false].map(v => {
+                const active = config.useKickoff === v
+                return (
+                  <button
+                    key={String(v)}
+                    onClick={() => setConfig(c => ({ ...c, useKickoff: v }))}
+                    className={`rounded-lg border px-4 py-1.5 text-xs font-mono transition-colors ${
+                      active
+                        ? 'border-[#3b82f6] bg-[#3b82f6]/15 text-[#93c5fd]'
+                        : 'border-[#2a2a2a] text-[#6b7280] hover:border-[#4b5563] hover:text-[#9ca3af]'
+                    }`}
+                  >
+                    {v ? 'On' : 'Off'}
+                  </button>
+                )
+              })}
+            </div>
+            <span className="text-[10px] text-[#6b7280]">
+              {config.useKickoff
+                ? 'Coin toss decides who kicks off; the other team waits until the ball is kicked.'
+                : 'No kickoff — both teams play from the whistle.'}
+            </span>
+          </div>
+        )}
+
         {/* Params */}
         <div className="space-y-2.5">
           {PLAYER_PARAM_META.map(meta => {

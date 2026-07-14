@@ -6,10 +6,11 @@ import SetupScreen      from './components/SetupScreen'
 import GameHud          from './components/GameHud'
 import CountdownOverlay from './components/CountdownOverlay'
 import ScoredOverlay    from './components/ScoredOverlay'
+import CoinFlipOverlay  from './components/CoinFlipOverlay'
 import ResultScreen     from './components/ResultScreen'
 import { makeDefaultGameConfig, resolveTeam, BLUE_ACCENT, RED_ACCENT, type GameConfig } from './game/gameConfig'
 
-type Phase = 'setup' | 'match' | 'result'
+type Phase = 'setup' | 'coinflip' | 'match' | 'result'
 
 export default function App() {
   const sim = useSimulation()
@@ -22,6 +23,7 @@ export default function App() {
   const [focusedRobot, setFocusedRobot] = useState<number | null>(null)
   const [goFlash, setGoFlash] = useState(false)
   const [lastScorer, setLastScorer] = useState<'blue' | 'red' | null>(null)
+  const [coinResult, setCoinResult] = useState<'ours' | 'theirs'>('ours')
 
   const overtimeBase = useRef<{ ours: number; theirs: number } | null>(null)
   const prevScore    = useRef<{ ours: number; theirs: number }>({ ours: 0, theirs: 0 })
@@ -29,10 +31,15 @@ export default function App() {
   const s = sim.simState
 
   // ── Start / rematch ───────────────────────────────────────────
-  const startMatch = useCallback(() => {
+  // Kick a match off with the given side taking the kickoff.
+  const beginMatch = useCallback((kickoffSide: 'ours' | 'theirs') => {
     const blue = resolveTeam(config.blue)
     const red  = resolveTeam(config.red)
-    sim.configureMatch({ blueParams: blue.params, blueGk: blue.gkParams, redParams: red.params, redGk: red.gkParams })
+    sim.configureMatch({
+      blueParams: blue.params, blueGk: blue.gkParams,
+      redParams:  red.params,  redGk:  red.gkParams,
+      kickoffSide, useKickoff: config.useKickoff,
+    })
     setWinner(null)
     setWentToOvertime(false)
     setLastScorer(null)
@@ -41,6 +48,16 @@ export default function App() {
     prevScore.current = { ours: 0, theirs: 0 }
     setPhase('match')
   }, [config, sim])
+
+  // With kickoff enabled, run the coin toss first; otherwise start straight away.
+  const startMatch = useCallback(() => {
+    if (config.useKickoff) {
+      setCoinResult(Math.random() < 0.5 ? 'ours' : 'theirs')
+      setPhase('coinflip')
+    } else {
+      beginMatch('ours')
+    }
+  }, [config.useKickoff, beginMatch])
 
   // ── Who just scored (drives the SCORED banner) ─────────────────
   useEffect(() => {
@@ -91,7 +108,26 @@ export default function App() {
     return <SetupScreen config={config} setConfig={setConfig} onStart={startMatch} />
   }
 
+  if (phase === 'coinflip') {
+    return (
+      <div data-theme="dark" className="relative h-screen w-screen overflow-hidden bg-[#060606]">
+        <CoinFlipOverlay
+          result={coinResult}
+          blueName={config.blue.name}
+          redName={config.red.name}
+          onDone={() => beginMatch(coinResult)}
+        />
+      </div>
+    )
+  }
+
   const remaining = Math.max(0, config.durationSec - s.time)
+  const kickoffCue = s.useKickoff && s.kickoffInProgress && s.gc.gameState === 'PLAY'
+    ? {
+        name:  s.gc.kickoffSide === 'ours' ? config.blue.name : config.red.name,
+        color: s.gc.kickoffSide === 'ours' ? BLUE_ACCENT : RED_ACCENT,
+      }
+    : null
   const overtime  = phase === 'match' && s.time >= config.durationSec && s.score.ours === s.score.theirs
   // SCORED banner shows during the post-goal kickoff walk (READY, countdown not yet running).
   const showScored = phase === 'match' && s.gc.gameState === 'READY' && s.kickoffCountdown === 0 && lastScorer !== null
@@ -134,6 +170,7 @@ export default function App() {
             score={s.score}
             remaining={remaining}
             overtime={overtime}
+            kickoff={kickoffCue}
           />
 
           <div className="absolute right-3 top-3 z-20 flex gap-2">

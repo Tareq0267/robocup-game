@@ -255,6 +255,10 @@ export interface SimState {
   score:           { ours: number; theirs: number }
   autoGoal:          boolean
   kickoffCountdown:  number   // seconds remaining before auto-play; 0 = inactive
+  // ── Kickoff freeze mechanic ─────────────────────────────────
+  useKickoff:        boolean  // whether the kickoff-freeze rule is enabled for this match
+  kickoffInProgress: boolean  // freeze active: the non-kickoff team is held until the ball is kicked
+  kickoffTimer:      number   // seconds elapsed in the current freeze (for the failsafe auto-release)
   debugs:          DebugData[]  // index matches robots[]
   goalkeeperDebug: GoalkeeperDebugData                // GK-specific debug for the current GK robot
   overlays:        OverlaySettings

@@ -7,6 +7,7 @@ interface Props {
   score:     { ours: number; theirs: number }
   remaining: number    // seconds left in regulation
   overtime:  boolean   // golden-goal period
+  kickoff:   { name: string; color: string } | null   // who's taking the kickoff (freeze active)
 }
 
 function fmt(sec: number): string {
@@ -15,7 +16,7 @@ function fmt(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export default function GameHud({ blueName, redName, score, remaining, overtime }: Props) {
+export default function GameHud({ blueName, redName, score, remaining, overtime, kickoff }: Props) {
   return (
     <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
       <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/55 px-6 py-2 shadow-2xl backdrop-blur-md">
@@ -41,6 +42,17 @@ export default function GameHud({ blueName, redName, score, remaining, overtime 
           <span className="font-mono text-sm tabular-nums text-white/75">{fmt(remaining)}</span>
         )}
       </div>
+
+      {kickoff && (
+        <div className="mt-1.5 result-rise">
+          <span
+            className="rounded-full border px-3 py-0.5 text-[11px] font-bold uppercase tracking-widest"
+            style={{ borderColor: kickoff.color + '66', background: kickoff.color + '1a', color: kickoff.color }}
+          >
+            ⚽ {kickoff.name} kicks off
+          </span>
+        </div>
+      )}
     </div>
   )
 }

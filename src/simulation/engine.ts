@@ -497,6 +497,15 @@ export function tick(state: SimState, dt: number): SimState {
   const GK_FK_DIST = 0.9
   const gkFkTarget = fkMove ? { x: ownGoal.center.x + GK_FK_DIST, y: 0 } : undefined
 
+  // ── Kickoff freeze ────────────────────────────────────────
+  // While a kickoff is in progress (and we're actually in PLAY), the team
+  // that is NOT kicking off is frozen in place — it holds position but still
+  // rotates to watch the ball — until the kickoff team kicks it.
+  const applyFreeze = state.useKickoff && state.kickoffInProgress && state.gc.gameState === 'PLAY'
+  const frozenSide  = applyFreeze ? (state.gc.kickoffSide === 'ours' ? 'theirs' : 'ours') : null
+  const ourFrozen   = frozenSide === 'ours'
+  const enemyFrozen = frozenSide === 'theirs'
+
   // ── Tick each robot ────────────────────────────────────────
   const tickedRobots: Robot[]           = new Array(robots.length)
   const newDebugs:    DebugData[]       = new Array(robots.length)
@@ -507,6 +516,7 @@ export function tick(state: SimState, dt: number): SimState {
     if (robots[i].role === 'goalkeeper') {
       const gkFkOvr = penalized
         ? { frozen: true }
+        : ourFrozen ? { frozen: true }
         : kickoffTargets ? { frozen: false, target: kickoffTargets[i] }
         : fkActive ? { frozen: fkFrozen, target: gkFkTarget } : undefined
       const gkResult = tickGoalkeeper(
@@ -524,6 +534,7 @@ export function tick(state: SimState, dt: number): SimState {
       // Non-active strikers (rank > 0) are sent to a spread-out support target.
       const fkOverride = penalized
         ? { frozen: true }
+        : ourFrozen ? { frozen: true }
         : kickoffTargets ? { frozen: false, target: kickoffTargets[i] }
         : fkActive && (fkFrozen || strikerRank > 0)
           ? { frozen: fkFrozen, target: fkTargets?.[strikerRank] }
@@ -611,7 +622,9 @@ export function tick(state: SimState, dt: number): SimState {
     const eDbgs:   DebugData[] = new Array(eRobots.length)
     for (let i = 0; i < eRobots.length; i++) {
       if (eRobots[i].role === 'goalkeeper') {
-        const eGkOvr = eKickoffTargets
+        const eGkOvr = enemyFrozen
+          ? { frozen: true }
+          : eKickoffTargets
           ? { frozen: false, target: eKickoffTargets[i] }
           : undefined
         const res = tickGoalkeeper(
@@ -625,7 +638,9 @@ export function tick(state: SimState, dt: number): SimState {
         newEnemyGkDebug  = res.debug
       } else {
         const isEActive   = newEnemyActiveIndex === i
-        const eFkOverride = eKickoffTargets
+        const eFkOverride = enemyFrozen
+          ? { frozen: true }
+          : eKickoffTargets
           ? { frozen: false, target: eKickoffTargets[i] }
           : undefined
         const res = tickRobot(
@@ -709,6 +724,9 @@ export function tick(state: SimState, dt: number): SimState {
         score:     newScore,
         isPlaying: true,
         ball:      { ...state.ball, pos: { x: 0, y: 0 }, velocity: { x: 0, y: 0 }, isStatic: true },
+        // Conceding team kicks off next; re-arm the freeze if kickoff is enabled.
+        kickoffInProgress: state.useKickoff,
+        kickoffTimer:      0,
         gc: {
           ...state.gc,
           gameState:    'READY'     as GcGameState,
@@ -721,6 +739,17 @@ export function tick(state: SimState, dt: number): SimState {
   }
 
   newBall = stepBall(newBall, court, dt, state.goal.width / 2, state.goal.depth)
+
+  // ── Kickoff freeze release ────────────────────────────────
+  // The non-kickoff team unfreezes once the ball is actually kicked (speed
+  // threshold), or after a failsafe timeout so a passive kicker can't stall.
+  let newKickoffInProgress = state.kickoffInProgress
+  let newKickoffTimer      = state.kickoffTimer
+  if (state.useKickoff && newKickoffInProgress && state.gc.gameState === 'PLAY') {
+    newKickoffTimer += dt
+    const ballSpeed = Math.sqrt(newBall.velocity.x ** 2 + newBall.velocity.y ** 2)
+    if (ballSpeed > 0.15 || newKickoffTimer > 8) newKickoffInProgress = false
+  }
 
   // Auto-pause once all robots (and enemy team when active) reach kickoff positions
   const enemyKickoffDone = state.enemyMode !== 'active' || !isKickoffReady || (() => {
@@ -743,6 +772,8 @@ export function tick(state: SimState, dt: number): SimState {
     time:                 time + dt,
     isPlaying:            kickoffDone && !state.autoGoal ? false : state.isPlaying,
     kickoffCountdown:     kickoffDone && state.autoGoal ? 3 : state.kickoffCountdown,
+    kickoffInProgress:    newKickoffInProgress,
+    kickoffTimer:         newKickoffTimer,
     enemyRobots:          finalEnemyRobots,
     enemyDebugs:          newEnemyDebugs,
     enemyGoalkeeperDebug: newEnemyGkDebug,

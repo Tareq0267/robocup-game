@@ -29,6 +29,21 @@ body { margin: 0; background: #0a0a0a; color: #e2e8f0; font-family: ui-monospace
 }
 .confetti-piece { animation-name: confetti-fall; animation-timing-function: cubic-bezier(0.3, 0.5, 0.7, 1); animation-fill-mode: forwards; }
 
+/* Coin flip — a 3D coin that spins and lands on the winning face */
+.coin3d { transform-style: preserve-3d; position: relative; }
+.coin3d-face {
+  position: absolute; inset: 0; border-radius: 9999px;
+  display: flex; align-items: center; justify-content: center;
+  backface-visibility: hidden; font-weight: 900;
+}
+.coin3d-face.back { transform: rotateY(180deg); }
+/* Blue is the front face; land flat (multiple of 360) to show it */
+@keyframes coin-land-blue { 0% { transform: rotateY(0); } 100% { transform: rotateY(1800deg); } }
+/* Red is the back face; land on a half-turn (…+180) to show it */
+@keyframes coin-land-red  { 0% { transform: rotateY(0); } 100% { transform: rotateY(1980deg); } }
+.coin-land-blue { animation: coin-land-blue 2s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+.coin-land-red  { animation: coin-land-red  2s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+
 /* ================================================================
    LIGHT MODE OVERRIDES
    Applied when data-theme="light" is set on the root div.

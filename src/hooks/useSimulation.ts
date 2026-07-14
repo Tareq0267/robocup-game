@@ -44,6 +44,9 @@ function makeInitialState(gameMode: GameMode = '3v3'): SimState {
     score:       { ours: 0, theirs: 0 },
     autoGoal:         false,
     kickoffCountdown: 0,
+    useKickoff:        true,
+    kickoffInProgress: false,
+    kickoffTimer:      0,
     debugs: robots.map(() => ({ ...EMPTY_DEBUG, stateHistory: [] })),
     overlays: { ...DEFAULT_OVERLAYS },
     gc: { ...DEFAULT_GC, penalties: robots.map(() => false) },
@@ -110,6 +113,8 @@ export function useSimulation() {
   const configureMatch = useCallback((opts: {
     blueParams: RobotParams; blueGk: GoalkeeperParams
     redParams:  RobotParams; redGk:  GoalkeeperParams
+    kickoffSide: 'ours' | 'theirs'
+    useKickoff:  boolean
   }) => setSimState(() => {
     const init = makeInitialState('3v3')
     const robots      = init.robots.map(r => ({ ...r, params: { ...opts.blueParams }, gkParams: { ...opts.blueGk } }))
@@ -118,12 +123,13 @@ export function useSimulation() {
       ...init,
       robots,
       enemyRobots,
-      autoGoal:  true,
-      enemyMode: 'active',
+      autoGoal:   true,
+      enemyMode:  'active',
+      useKickoff: opts.useKickoff,
       overlays:      { ...CLEAN_OVERLAYS },
       enemyOverlays: { ...CLEAN_OVERLAYS },
     }
-    const kicked = makeKickoffState(base, { ours: 0, theirs: 0 }, 'ours')
+    const kicked = makeKickoffState(base, { ours: 0, theirs: 0 }, opts.kickoffSide)
     // Mirror the enemy team onto Blue's kickoff formation (same shape, flipped
     // across the halfway line and facing the other way) so both teams start
     // from identical positions.
@@ -133,12 +139,14 @@ export function useSimulation() {
     })
     return {
       ...kicked,
-      enemyRobots:      mirroredEnemy,
-      time:             0,
-      isPlaying:        true,
-      kickoffCountdown: 3,
-      ball:             { ...kicked.ball, isStatic: true },
-      gc:               { ...kicked.gc, gameState: 'READY', kickoffSide: 'ours' },
+      enemyRobots:       mirroredEnemy,
+      time:              0,
+      isPlaying:         true,
+      kickoffCountdown:  3,
+      kickoffInProgress: opts.useKickoff,
+      kickoffTimer:      0,
+      ball:              { ...kicked.ball, isStatic: true },
+      gc:                { ...kicked.gc, gameState: 'READY', kickoffSide: opts.kickoffSide },
     }
   }), [])
 
