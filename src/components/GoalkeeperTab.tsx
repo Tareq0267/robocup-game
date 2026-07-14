@@ -10,7 +10,7 @@ const GK_STATE_COLORS: Record<string, string> = {
 
 const GK_COLOR = '#f97316'
 
-interface Props { simState: SimState }
+interface Props { simState: SimState; team?: 'ours' | 'enemy' }
 
 function Row({ label, value, unit = '', color = '' }: { label: string; value: string | number; unit?: string; color?: string }) {
   return (
@@ -44,10 +44,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-export default function GoalkeeperTab({ simState }: Props) {
-  const gkIdx  = simState.robots.findIndex(r => r.role === 'goalkeeper')
-  const gk     = simState.robots[gkIdx]
-  const debug  = simState.goalkeeperDebug
+export default function GoalkeeperTab({ simState, team = 'ours' }: Props) {
+  const robots = team === 'enemy' ? simState.enemyRobots : simState.robots
+  const gkIdx  = robots.findIndex(r => r.role === 'goalkeeper')
+  const gk     = robots[gkIdx]
+  const debug  = team === 'enemy' ? simState.enemyGoalkeeperDebug : simState.goalkeeperDebug
   const { ball, time } = simState
 
   if (!gk) {

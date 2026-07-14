@@ -1,107 +1,57 @@
 // ================================================================
-// GAME CONFIG — the pre-match setup layer that sits on top of the sim.
-// Turns the simulator into a head-to-head match: both teams are
-// configured up front (Easy layman sliders or Advanced raw params),
-// then played out over a timed match with auto-goal scoring.
+// GAME CONFIG — the pre-match setup layer on top of the sim.
+// Both teams are configured up front (real parameter values, minus the
+// "unfair" ones like movement speed which stay locked/equal), then the
+// match is played out over a timed clock with auto-goal scoring.
 // ================================================================
 import type { RobotParams, GoalkeeperParams, OverlaySettings } from '../simulation/types'
-import { DEFAULT_PARAMS, DEFAULT_GK_PARAMS } from '../simulation/config'
+import { DEFAULT_PARAMS, DEFAULT_GK_PARAMS, PARAM_META, type ParamMeta } from '../simulation/config'
 
 // ----------------------------------------------------------------
-// EASY MODE — 5 layman-friendly stats, each Low / Medium / High.
-// A fair, symmetric abstraction: both teams draw from the same
-// tables, so the only difference is the levels the player picks.
+// PLAYER-FACING PARAMS
+// Players tune the ACTUAL values — but params that would make a match
+// unfair (raw movement speed) are hidden and kept at the shared default
+// for both teams, so neither side can simply out-run the other.
 // ----------------------------------------------------------------
-export type Level = 0 | 1 | 2
-export const LEVELS: Level[] = [0, 1, 2]
-export const LEVEL_LABELS = ['Low', 'Med', 'High'] as const
-
-export interface EasySettings {
-  speed:      Level  // how fast robots run
-  power:      Level  // how hard they kick
-  agility:    Level  // how fast they turn
-  vision:     Level  // how wide they see
-  aggression: Level  // how early they commit to the ball
-}
-export const DEFAULT_EASY: EasySettings = { speed: 1, power: 1, agility: 1, vision: 1, aggression: 1 }
-
-export interface EasySliderMeta {
-  key:   keyof EasySettings
-  label: string
-  icon:  string
-  desc:  string
-}
-export const EASY_SLIDERS: EasySliderMeta[] = [
-  { key: 'speed',      label: 'Speed',      icon: '🏃', desc: 'How fast the robots run across the field.' },
-  { key: 'power',      label: 'Kick Power', icon: '⚽', desc: 'How hard they strike the ball.' },
-  { key: 'agility',    label: 'Agility',    icon: '🌀', desc: 'How quickly they spin to face the ball and goal.' },
-  { key: 'vision',     label: 'Vision',     icon: '👁️', desc: 'How wide their view is for spotting the ball.' },
-  { key: 'aggression', label: 'Aggression', icon: '🔥', desc: 'How early they charge the ball instead of lining up.' },
+export const HIDDEN_PLAYER_PARAMS: (keyof RobotParams)[] = [
+  'chaseSpeed',        // straight-line run speed — the big unfair lever
+  'tangentialSpeed',   // orbit speed
+  'radialSpeedFar',    // closing speed (far)
+  'radialSpeedNear',   // closing speed (near)
+  'radialSpeedDistance',
 ]
 
-// Value tables indexed by Level (Low, Med, High). Med ≈ the sim defaults.
-const SPEED      = [0.8, 1.2, 1.8]   // striker chaseSpeed (m/s)
-const POWER      = [1.0, 1.5, 2.5]   // striker shootingSpeed (m/s)
-const AGILITY    = [0.8, 1.2, 2.4]   // rotationSpeed (rad/s)
-const VISION_DEG = [70, 95, 140]     // fieldOfView (deg)
-const AGGRO      = [0.45, 0.7, 1.3]  // chaseDistance (m)
-const GK_SPEED   = [0.45, 0.6, 0.9]  // gk chaseSpeed (m/s)
-const GK_RETREAT = [0.6, 0.8, 1.15]  // gk retreatSpeed (m/s)
-const GK_POWER   = [1.0, 1.5, 2.5]   // gk kickSpeed (m/s)
-
-const DEG = Math.PI / 180
-
-export function easyToParams(e: EasySettings): RobotParams {
-  return {
-    ...DEFAULT_PARAMS,
-    chaseSpeed:    SPEED[e.speed],
-    shootingSpeed: POWER[e.power],
-    rotationSpeed: AGILITY[e.agility],
-    fieldOfView:   VISION_DEG[e.vision] * DEG,
-    chaseDistance: AGGRO[e.aggression],
-  }
-}
-
-export function easyToGkParams(e: EasySettings): GoalkeeperParams {
-  return {
-    ...DEFAULT_GK_PARAMS,
-    chaseSpeed:    GK_SPEED[e.speed],
-    retreatSpeed:  GK_RETREAT[e.speed],
-    kickSpeed:     GK_POWER[e.power],
-    rotationSpeed: AGILITY[e.agility],
-    fieldOfView:   VISION_DEG[e.vision] * DEG,
-  }
-}
+// The fair, strategy-flavoured params the player actually controls,
+// shown with their real values/units (reusing the sim's slider metadata).
+export const PLAYER_PARAM_META: ParamMeta[] = PARAM_META.filter(
+  m => !HIDDEN_PLAYER_PARAMS.includes(m.key),
+)
 
 // ----------------------------------------------------------------
-// TEAM SETUP — one per side. Either drives the easy sliders or holds
-// a full set of advanced params, depending on `mode`.
+// TEAM SETUP — one per side. Holds the striker params the player tuned;
+// goalkeeper params are derived so power/agility/vision stay consistent.
 // ----------------------------------------------------------------
-export type TeamMode = 'easy' | 'advanced'
-
 export interface TeamSetup {
-  name:     string
-  mode:     TeamMode
-  easy:     EasySettings
-  params:   RobotParams       // advanced striker params
-  gkParams: GoalkeeperParams  // advanced goalkeeper params
+  name:   string
+  params: RobotParams
 }
 
 export function makeTeamSetup(name: string): TeamSetup {
-  return {
-    name,
-    mode:     'easy',
-    easy:     { ...DEFAULT_EASY },
-    params:   { ...DEFAULT_PARAMS },
-    gkParams: { ...DEFAULT_GK_PARAMS },
-  }
+  return { name, params: { ...DEFAULT_PARAMS } }
 }
 
-// Resolve a team's chosen mode down to the concrete params the sim needs.
+// Resolve a team's setup into the concrete striker + GK params the sim needs.
+// Hidden speed params keep their defaults (identical for both teams).
 export function resolveTeam(t: TeamSetup): { params: RobotParams; gkParams: GoalkeeperParams } {
-  return t.mode === 'easy'
-    ? { params: easyToParams(t.easy), gkParams: easyToGkParams(t.easy) }
-    : { params: t.params, gkParams: t.gkParams }
+  return {
+    params: { ...t.params },
+    gkParams: {
+      ...DEFAULT_GK_PARAMS,
+      kickSpeed:     t.params.shootingSpeed,
+      rotationSpeed: t.params.rotationSpeed,
+      fieldOfView:   t.params.fieldOfView,
+    },
+  }
 }
 
 // ----------------------------------------------------------------

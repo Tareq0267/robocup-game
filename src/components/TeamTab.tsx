@@ -11,7 +11,7 @@ const STATE_COLORS: Record<string, string> = {
 const PLAYER_COLORS = ['#3b82f6', '#14b8a6', '#a78bfa', '#f59e0b', '#ec4899']
 const GK_COLOR      = '#f97316'
 
-interface Props { simState: SimState }
+interface Props { simState: SimState; team?: 'ours' | 'enemy' }
 
 function Row({ label, value, unit = '' }: { label: string; value: string | number; unit?: string }) {
   return (
@@ -25,9 +25,17 @@ function Row({ label, value, unit = '' }: { label: string; value: string | numbe
   )
 }
 
-export default function TeamTab({ simState }: Props) {
-  const { robots, debugs, activeIndex, swapTimer, team, ball, time, gkSwapCooldown } = simState
-  const swapPct    = Math.min(swapTimer / team.roleSwapDelay, 1) * 100
+export default function TeamTab({ simState, team = 'ours' }: Props) {
+  const { ball, time } = simState
+  const teamConfig  = simState.team
+  const isEnemy     = team === 'enemy'
+  const robots      = isEnemy ? simState.enemyRobots : simState.robots
+  const debugs      = isEnemy ? simState.enemyDebugs : simState.debugs
+  const activeIndex = isEnemy ? simState.enemyActiveIndex : simState.activeIndex
+  const swapTimer   = isEnemy ? simState.enemySwapTimer : simState.swapTimer
+  const gkSwapCooldown = isEnemy ? simState.enemyGkSwapCooldown : simState.gkSwapCooldown
+  const gkDebug     = isEnemy ? simState.enemyGoalkeeperDebug : simState.goalkeeperDebug
+  const swapPct    = Math.min(swapTimer / teamConfig.roleSwapDelay, 1) * 100
   const pendingSwap = swapTimer > 0
   const gkIdx      = robots.findIndex(r => r.role === 'goalkeeper')
 
@@ -69,7 +77,7 @@ export default function TeamTab({ simState }: Props) {
         {pendingSwap ? (
           <>
             <div className="text-[10px] text-[#eab308] mb-1">
-              swap pending — {(team.roleSwapDelay - swapTimer).toFixed(1)}s remaining
+              swap pending — {(teamConfig.roleSwapDelay - swapTimer).toFixed(1)}s remaining
             </div>
             <div className="w-full h-1.5 bg-[#1e1e1e] rounded-full overflow-hidden">
               <div className="h-full bg-[#eab308] transition-all" style={{ width: `${swapPct}%` }} />
@@ -78,7 +86,7 @@ export default function TeamTab({ simState }: Props) {
         ) : (
           <div className="text-[10px] text-[#334155]">no swap pending</div>
         )}
-        <Row label="Swap delay" value={team.roleSwapDelay} unit="s" />
+        <Row label="Swap delay" value={teamConfig.roleSwapDelay} unit="s" />
         {gkSwapCooldown > 0 && (
           <div className="text-[10px] text-[#f97316] mt-1">
             GK swap cooldown — {gkSwapCooldown.toFixed(1)}s
@@ -95,7 +103,7 @@ export default function TeamTab({ simState }: Props) {
           ? ({ FIND_BALL: '#a855f7', RETREAT: '#64748b', ADJUST_BLOCK: '#22d3ee', CHASE: '#f97316', KICK: '#ef4444' }[robot.gkState] ?? GK_COLOR)
           : (STATE_COLORS[robot.state] ?? '#60a5fa')
         const pColor     = isGK ? GK_COLOR : (PLAYER_COLORS[i] ?? '#60a5fa')
-        const dBall      = isGK ? simState.goalkeeperDebug.distanceToBall : debug.distanceToBall
+        const dBall      = isGK ? gkDebug.distanceToBall : debug.distanceToBall
         const displayState = isGK ? robot.gkState : robot.state
 
         return (
@@ -118,7 +126,7 @@ export default function TeamTab({ simState }: Props) {
               <div className={`flex-1 text-center text-[10px] py-0.5 rounded ${
                 isGK
                   ? 'bg-[#431407] text-[#f97316]'
-                  : simState.goalkeeperDebug && i === gkIdx
+                  : gkDebug && i === gkIdx
                     ? 'bg-[#14532d22] text-[#22c55e]'
                     : debug.canSeeBall ? 'bg-[#14532d22] text-[#22c55e]' : 'bg-[#2e1065] text-[#a855f7]'
               }`}>

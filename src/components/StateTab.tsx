@@ -15,7 +15,7 @@ const GK_STATE_COLORS: Record<string, string> = {
   FIND_BALL: '#a855f7', RETREAT: '#64748b', ADJUST_BLOCK: '#22d3ee', CHASE: '#f97316', KICK: '#ef4444',
 }
 
-interface Props { simState: SimState; robotIndex: number }
+interface Props { simState: SimState; robotIndex: number; team?: 'ours' | 'enemy' }
 
 function Row({ label, value, unit = '', color = '' }: { label: string; value: string | number; unit?: string; color?: string }) {
   return (
@@ -49,9 +49,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-export default function StateTab({ simState, robotIndex }: Props) {
-  const robot    = simState.robots[robotIndex]
-  const debug    = simState.debugs[robotIndex]
+export default function StateTab({ simState, robotIndex, team = 'ours' }: Props) {
+  const robots      = team === 'enemy' ? simState.enemyRobots : simState.robots
+  const debugs      = team === 'enemy' ? simState.enemyDebugs : simState.debugs
+  const activeIndex = team === 'enemy' ? simState.enemyActiveIndex : simState.activeIndex
+  const robot    = robots[robotIndex]
+  const debug    = debugs[robotIndex]
   const { time } = simState
   const isGK     = robot.role === 'goalkeeper'
   const color    = isGK
@@ -60,7 +63,7 @@ export default function StateTab({ simState, robotIndex }: Props) {
   const displayState = isGK ? robot.gkState : robot.state
   const errDeg   = debug.alignmentError  * 180 / Math.PI
   const limitDeg = robot.params.shootAngle * 180 / Math.PI
-  const isActive = !isGK && simState.activeIndex === robotIndex
+  const isActive = !isGK && activeIndex === robotIndex
 
   return (
     <div className="p-3 overflow-y-auto h-full text-xs font-mono">

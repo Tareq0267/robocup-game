@@ -2,14 +2,13 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSimulation } from './hooks/useSimulation'
 import SimCanvas    from './components/SimCanvas'
 import ControlBar   from './components/ControlBar'
-import LeftPanel    from './components/LeftPanel'
-import RightPanel   from './components/RightPanel'
-import BottomBar    from './components/BottomBar'
+import TeamPanel    from './components/TeamPanel'
 import SetupScreen      from './components/SetupScreen'
 import GameHud          from './components/GameHud'
 import CountdownOverlay from './components/CountdownOverlay'
+import ScoredOverlay    from './components/ScoredOverlay'
 import ResultScreen     from './components/ResultScreen'
-import { makeDefaultGameConfig, resolveTeam, type GameConfig } from './game/gameConfig'
+import { makeDefaultGameConfig, resolveTeam, BLUE_ACCENT, RED_ACCENT, type GameConfig } from './game/gameConfig'
 
 type Phase = 'setup' | 'match' | 'result'
 
@@ -24,8 +23,10 @@ export default function App() {
   const [lightMode, setLightMode] = useState(false)
   const [focusedRobot, setFocusedRobot] = useState<number | null>(null)
   const [goFlash, setGoFlash] = useState(false)
+  const [lastScorer, setLastScorer] = useState<'blue' | 'red' | null>(null)
 
   const overtimeBase = useRef<{ ours: number; theirs: number } | null>(null)
+  const prevScore    = useRef<{ ours: number; theirs: number }>({ ours: 0, theirs: 0 })
 
   const s = sim.simState
 
@@ -36,10 +37,21 @@ export default function App() {
     sim.configureMatch({ blueParams: blue.params, blueGk: blue.gkParams, redParams: red.params, redGk: red.gkParams })
     setWinner(null)
     setWentToOvertime(false)
+    setLastScorer(null)
     setDev(false)
     overtimeBase.current = null
+    prevScore.current = { ours: 0, theirs: 0 }
     setPhase('match')
   }, [config, sim])
+
+  // ── Who just scored (drives the SCORED banner) ─────────────────
+  useEffect(() => {
+    if (phase !== 'match') return
+    const prev = prevScore.current
+    if (s.score.ours > prev.ours)        setLastScorer('blue')
+    else if (s.score.theirs > prev.theirs) setLastScorer('red')
+    prevScore.current = { ...s.score }
+  }, [s.score.ours, s.score.theirs, phase])
 
   // ── "GO!" flash the instant the kickoff countdown reaches zero ──
   const prevCd = useRef(0)
@@ -59,26 +71,21 @@ export default function App() {
     if (phase !== 'match') return
     if (s.time < config.durationSec) return
 
-    // Regulation time is up.
     if (s.score.ours !== s.score.theirs) {
       sim.pause()
       setWinner(s.score.ours > s.score.theirs ? 'blue' : 'red')
       setPhase('result')
       return
     }
-
-    // Tied → golden goal: remember the score, next goal ends it.
+    // Tied at full time → golden goal: next goal ends it.
     if (!overtimeBase.current) {
       overtimeBase.current = { ...s.score }
       setWentToOvertime(true)
       return
     }
     const base = overtimeBase.current
-    if (s.score.ours > base.ours) {
-      sim.pause(); setWinner('blue'); setPhase('result')
-    } else if (s.score.theirs > base.theirs) {
-      sim.pause(); setWinner('red'); setPhase('result')
-    }
+    if (s.score.ours > base.ours)        { sim.pause(); setWinner('blue'); setPhase('result') }
+    else if (s.score.theirs > base.theirs) { sim.pause(); setWinner('red');  setPhase('result') }
   }, [s.time, s.score.ours, s.score.theirs, phase, config.durationSec, sim])
 
   // ────────────────────────────────────────────────────────────────
@@ -88,6 +95,8 @@ export default function App() {
 
   const remaining = Math.max(0, config.durationSec - s.time)
   const overtime  = phase === 'match' && s.time >= config.durationSec && s.score.ours === s.score.theirs
+  // SCORED banner shows during the post-goal kickoff walk (READY, countdown not yet running).
+  const showScored = phase === 'match' && s.gc.gameState === 'READY' && s.kickoffCountdown === 0 && lastScorer !== null
 
   return (
     <div
@@ -95,7 +104,7 @@ export default function App() {
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#060606]"
     >
       {dev ? (
-        // ── Developer sandbox — the full simulator UI ──────────────
+        // ── Developer sandbox — Blue player tabs | field | Red player tabs ──
         <>
           <ControlBar
             simState={s}
@@ -106,16 +115,10 @@ export default function App() {
             toggleTheme={() => setLightMode(m => !m)}
           />
           <div className="flex flex-1 overflow-hidden">
-            <LeftPanel
-              simState={s}
-              setParam={sim.setParam}
-              setTeamConfig={sim.setTeamConfig}
-              setGKParam={sim.setGKParam}
-              setOverlay={sim.setOverlay}
-              setBallStatic={sim.setBallStatic}
-              setEnemyMode={sim.setEnemyMode}
-              setEnemyParam={sim.setEnemyParam}
-              setEnemyGKParam={sim.setEnemyGKParam}
+            <TeamPanel
+              simState={s} team="ours" side="left" accent={BLUE_ACCENT} label={config.blue.name}
+              setOverlay={sim.setOverlay} setBallStatic={sim.setBallStatic}
+              onFocusChange={setFocusedRobot}
             />
             <div className="relative flex-1 overflow-hidden">
               <SimCanvas simState={s} focusedRobot={focusedRobot} dragBall={sim.dragBall} dragRobot={sim.dragRobot} dragEnemyRobot={sim.dragEnemyRobot} />
@@ -126,22 +129,11 @@ export default function App() {
                 ← Back to Game
               </button>
             </div>
-            <RightPanel simState={s} onFocusChange={setFocusedRobot} />
+            <TeamPanel
+              simState={s} team="enemy" side="right" accent={RED_ACCENT} label={config.red.name}
+              setOverlay={sim.setOverlay} setBallStatic={sim.setBallStatic}
+            />
           </div>
-          <BottomBar
-            gc={s.gc}
-            isPlaying={s.isPlaying}
-            time={s.time}
-            score={s.score}
-            autoGoal={s.autoGoal}
-            kickoffCountdown={s.kickoffCountdown}
-            penalties={s.gc.penalties}
-            robots={s.robots}
-            updateGc={sim.updateGc}
-            scoreGoal={sim.scoreGoal}
-            setAutoGoal={sim.setAutoGoal}
-            triggerSetPiece={sim.triggerSetPiece}
-          />
         </>
       ) : (
         // ── Clean game view ────────────────────────────────────────
@@ -178,6 +170,10 @@ export default function App() {
             </button>
           </div>
 
+          <ScoredOverlay
+            scorer={showScored ? lastScorer : null}
+            name={lastScorer === 'blue' ? config.blue.name : config.red.name}
+          />
           <CountdownOverlay count={s.kickoffCountdown} go={goFlash} />
         </div>
       )}
