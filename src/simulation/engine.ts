@@ -2,13 +2,13 @@
 // SIMULATION ENGINE — one tick per frame
 // ================================================================
 
-import { RobotState, GoalkeeperState, type Vec2, type Robot, type Ball, type Goal, type Court, type SimState, type DebugData, type StateTransition, type GoalkeeperRobot, type GoalkeeperDebugData, type GcGameState, type GcSubState, type GcSubStateType } from './types'
+import { RobotState, GoalkeeperState, type Vec2, type Robot, type Ball, type Goal, type Court, type FieldZone, type SimState, type DebugData, type StateTransition, type GoalkeeperRobot, type GoalkeeperDebugData, type GcGameState, type GcSubState, type GcSubStateType } from './types'
 import { getNextState, getInactiveState, computeAlignmentError, computeOrientationError, computeFovError, isOnCorrectSide, isAligned, isAtContactRange, isOrientationAligned, canSeeBall } from './stateMachine'
 import { searchBehavior, idleBehavior, assistBehavior, chaseBehavior, repositionBehavior, radialAdjustBehavior, readyBehavior, shootBehavior, getTargetOrientation, moveToPointBehavior } from './behaviors'
 import { goalieDecide, gkCanSeeBall, gkFovError, gkAlignmentError, ballInZone } from './goalkeeperStateMachine'
 import { gkFindBallBehavior, gkRetreatBehavior, gkAdjustBlockBehavior, gkChaseBehavior, gkKickBehavior, gkTargetOrientation } from './goalkeeperBehaviors'
 import { stepBall, contactImpulse, applyImpulse, resolveOverlapAll, separateCircles } from './physics'
-import { add, scale, dist, rotateToward, normalize, sub, fromAng, dot, perpCCW } from './math'
+import { add, scale, dist, rotateToward, normalize, sub, fromAng, dot, len, perpCCW } from './math'
 
 const MAX_HISTORY = 50
 
@@ -40,6 +40,11 @@ const FOLLOW_THROUGH = 0.6  // (s)
 // How fast the duel winner barges the loser sideways out of its driving lane.
 // Must beat the loser's chase speed, or it just walks straight back in.
 const BARGE_SPEED = 1.8  // (m/s)
+
+// How much stronger a goalkeeper is in a duel inside its OWN penalty area.
+// 3x => it wins ~75% of scraps at home, so beating the keeper is something you
+// earn rather than a coin flip. At 1.0 keepers were trivially crossed up.
+const GK_DUEL_EDGE = 3.0
 
 // How far clear of the winner's lane the loser has to be shoved before the ball
 // can be driven past it: enough that the ball no longer touches their body.
@@ -400,7 +405,7 @@ function tickGoalkeeper(
   // ── 2. Compute velocity ────────────────────────────────────
   let velocity: { x: number; y: number } = { x: 0, y: 0 }
   switch (nextState) {
-    case GoalkeeperState.FIND_BALL:    velocity = gkFindBallBehavior();                          break
+    case GoalkeeperState.FIND_BALL:    velocity = gkFindBallBehavior(updatedGk, ball, ownGoal, state.fieldLayout.ownPenaltyArea); break
     case GoalkeeperState.RETREAT:      velocity = gkRetreatBehavior(updatedGk, ball, ownGoal, state.fieldLayout.ownPenaltyArea); break
     case GoalkeeperState.ADJUST_BLOCK: velocity = gkAdjustBlockBehavior(updatedGk, ball, ownGoal, ballInZone(ball, state.fieldLayout.ownPenaltyArea), state.fieldLayout.ownGoalArea); break
     case GoalkeeperState.CHASE:        velocity = gkChaseBehavior(updatedGk, ball);              break
@@ -776,19 +781,27 @@ export function tick(state: SimState, dt: number, rng: () => number = Math.rando
   const enemyContenders = state.enemyMode === 'active' ? contenders(finalEnemyRobots) : []
   const contesting      = ourContenders.length > 0 && enemyContenders.length > 0
 
-  // Duel strength = the best kick among the robots on the ball.
-  const strength = (list: Robot[]) => list.reduce(
-    (best, r) => Math.max(best, r.role === 'goalkeeper' ? r.gkParams.kickSpeed : r.params.shootingSpeed), 0)
+  // Duel strength = the best kick among the robots on the ball — EXCEPT that a
+  // goalkeeper defending its own penalty area is NOT a coin flip. That is the
+  // entire point of a keeper: an attacker who reaches it should usually be
+  // repelled, not win the ball half the time. Without this edge, beating the
+  // keeper was 50/50 and they were trivial to cross up.
+  const strength = (list: Robot[], ownArea: FieldZone) => list.reduce((best, r) => {
+    const base = r.role === 'goalkeeper' ? r.gkParams.kickSpeed : r.params.shootingSpeed
+    const home = r.role === 'goalkeeper' && ballInZone(ball, ownArea)
+    return Math.max(best, base * (home ? GK_DUEL_EDGE : 1))
+  }, 0)
 
   let contest = state.ballContest
+  let justWon = false
 
   if (!contesting) {
     contest = null                  // only one team on the ball — possession settled
   } else if (!contest) {
     // A new scrum: roll the winner now, but keep it secret — the standoff plays
     // out first, so the players see a genuine fight rather than an instant result.
-    const ourStr   = strength(ourContenders)
-    const enemyStr = strength(enemyContenders)
+    const ourStr   = strength(ourContenders,   state.fieldLayout.ownPenaltyArea)
+    const enemyStr = strength(enemyContenders, state.fieldLayout.opponentPenaltyArea)
     const total    = ourStr + enemyStr
     const pOurs    = total > 1e-9 ? ourStr / total : 0.5
     const winner   = rng() < pOurs ? 'ours' : 'enemy'
@@ -802,6 +815,7 @@ export function tick(state: SimState, dt: number, rng: () => number = Math.rando
       contest = { ...contest, timer }
     } else if (!contest.resolved) {
       contest = { ...contest, resolved: true, timer: FOLLOW_THROUGH }  // standoff breaks
+      justWon = true
     } else {
       contest = null                // follow-through done; a fresh duel may start
     }
@@ -810,23 +824,41 @@ export function tick(state: SimState, dt: number, rng: () => number = Math.rando
   // During the standoff BOTH teams push and their impulses genuinely fight.
   // Once it breaks, the loser is out-muscled and its push is smothered.
   const broken  = contest?.resolved === true
-  const impulse = broken
-    ? (contest!.winner === 'ours' ? ourNet : enemyNet)
-    : add(ourNet, enemyNet)
+  const winNet  = broken ? (contest!.winner === 'ours' ? ourNet : enemyNet) : { x: 0, y: 0 }
+  const impulse = broken ? winNet : add(ourNet, enemyNet)
 
   const ourTouching   = ourContacts.length   > 0
   const enemyTouching = enemyContacts.length > 0
 
-  // The instant the standoff breaks, the winner STRIKES the ball. It can't wait
-  // to be in contact range: in a scrum the two robot BODIES are pressed together,
-  // so the winner is usually held just outside contact by the loser. Striking on
-  // the break is what actually gets the ball out of the scrum.
+  // Winning a duel has to DO something. A robot only has a push at all if it's
+  // mid-kick — and a goalkeeper only kicks inside a 2° alignment window, so it
+  // would routinely win the scrap and then just stand on the ball, conceding it
+  // again on the next roll. That is precisely "the keeper always loses".
+  //
+  // So if the winner isn't already pushing, it strikes the ball on the break.
+  // Its orientation faces the ball, so this drives the ball away from it: for a
+  // striker that's toward the goal it attacks, and for a keeper it's a clearance
+  // upfield, away from its own net.
+  const duelKick = justWon && contest && len(winNet) < 0.01
+    ? (() => {
+        const winners = contest.winner === 'ours' ? ourContenders : enemyContenders
+        const kicker  = winners.reduce((a, b) =>
+          dist(a.pos, ball.pos) <= dist(b.pos, ball.pos) ? a : b)
+        const power = kicker.role === 'goalkeeper'
+          ? kicker.gkParams.kickSpeed
+          : kicker.params.shootingSpeed
+        return scale(fromAng(kicker.orientation), power * 1.5)
+      })()
+    : null
+
   // A team may only push the ball if it isn't the smothered loser.
   const pusherTouching = broken
     ? (contest!.winner === 'ours' ? ourTouching : enemyTouching)
     : (ourTouching || enemyTouching)
 
-  let newBall = pusherTouching ? applyImpulse(ball, impulse) : ball
+  let newBall = duelKick       ? applyImpulse(ball, duelKick)
+              : pusherTouching ? applyImpulse(ball, impulse)
+              : ball
 
   // EVERY robot is a solid body, always — including a duel loser. Letting the
   // ball phase through the loser did break the deadlock, but it looked fake, and
@@ -858,7 +890,12 @@ export function tick(state: SimState, dt: number, rng: () => number = Math.rando
   let bargedEnemy = finalEnemyRobots
   if (broken && contest) {
     const winners = contest.winner === 'ours' ? ourContenders : enemyContenders
-    const losers  = contest.winner === 'ours' ? enemyContenders : ourContenders
+    // A GOALKEEPER IS NEVER BARGED. It can lose a duel — it gets smothered and
+    // can't kick the ball clear — but it holds its ground and keeps blocking.
+    // Shoving a keeper out of its own goal made them trivial to beat: win one
+    // coin flip on the edge of the box and you walk the ball into an empty net.
+    const losers  = (contest.winner === 'ours' ? enemyContenders : ourContenders)
+      .filter(r => r.role !== 'goalkeeper')
     const kicker  = winners.reduce((a, b) => dist(a.pos, ball.pos) <= dist(b.pos, ball.pos) ? a : b)
     const shoved  = barge(losers, kicker.orientation)
     if (shoved.size > 0) {

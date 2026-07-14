@@ -5,9 +5,16 @@
 import type { GoalkeeperRobot, Ball, Goal, FieldZone, Vec2 } from './types'
 import { sub, normalize, scale, dist, angOf } from './math'
 
-// FIND_BALL: spin in place (no translation)
-export function gkFindBallBehavior(): Vec2 {
-  return { x: 0, y: 0 }
+// FIND_BALL: ball is outside the vision cone. Spin to reacquire it (the engine
+// drives the rotation) — but KEEP WALKING HOME while doing so.
+//
+// This used to return zero, i.e. the keeper froze on the spot and pirouetted.
+// That was the single biggest reason keepers were easy to beat: carry the ball
+// across the keeper's face, its rotation can't track it, it loses sight, and it
+// stands rooted wherever CHASE happened to drag it while the ball rolls in.
+// A keeper that has lost the ball should be retreating to its line, not posing.
+export function gkFindBallBehavior(gk: GoalkeeperRobot, ball: Ball, ownGoal: Goal, penaltyArea: FieldZone): Vec2 {
+  return gkRetreatBehavior(gk, ball, ownGoal, penaltyArea)
 }
 
 // RETREAT: move to goal-line blocking position, tracking the ball's lateral position.
