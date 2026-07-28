@@ -69,15 +69,17 @@ export default function App() {
   }, [sim])
 
   // Apply the (at most 2) adjustments and un-pause. resume() is used rather
-  // than play() so a running 3-2-1 kickoff countdown isn't skipped.
+  // than play() so a running 3-2-1 kickoff countdown isn't skipped. The timeout
+  // only changes striker params, so the team's goalkeeper params are carried
+  // through unchanged (they are no longer derived from the striker).
   const endTimeout = useCallback((side: 'blue' | 'red', final: RobotParams) => {
-    const resolved = resolveTeam({ name: '', params: final })
+    const resolved = resolveTeam({ ...config[side], params: final })
     sim.applyTeamParams(side === 'blue' ? 'ours' : 'enemy', resolved.params, resolved.gkParams)
     setLiveParams(p => (p ? { ...p, [side]: final } : p))
     setTimeoutUsed(u => ({ ...u, [side]: true }))
     setActiveTimeout(null)
     sim.resume()
-  }, [sim])
+  }, [sim, config])
 
   // With kickoff enabled, run the coin toss first; otherwise start straight away.
   const startMatch = useCallback(() => {

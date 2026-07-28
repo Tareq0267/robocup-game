@@ -28,30 +28,71 @@ export const PLAYER_PARAM_META: ParamMeta[] = PARAM_META.filter(
 )
 
 // ----------------------------------------------------------------
-// TEAM SETUP — one per side. Holds the striker params the player tuned;
-// goalkeeper params are derived so power/agility/vision stay consistent.
+// TEAM SETUP — one per side. Holds the full striker AND goalkeeper params.
+// The Simple view exposes only the fair striker subset; the Advanced view
+// exposes every group (full striker, assist, goalkeeper, GK adjust-block), and
+// the two keepers are tuned independently of the outfield.
 // ----------------------------------------------------------------
 export interface TeamSetup {
-  name:   string
-  params: RobotParams
+  name:     string
+  params:   RobotParams
+  gkParams: GoalkeeperParams
 }
 
 export function makeTeamSetup(name: string): TeamSetup {
-  return { name, params: { ...DEFAULT_PARAMS } }
+  return { name, params: { ...DEFAULT_PARAMS }, gkParams: { ...DEFAULT_GK_PARAMS } }
 }
 
 // Resolve a team's setup into the concrete striker + GK params the sim needs.
-// Hidden speed params keep their defaults (identical for both teams).
+// Both are now taken straight from the setup — the goalkeeper is no longer
+// derived from the striker, so a team can tune keeper and outfield separately.
 export function resolveTeam(t: TeamSetup): { params: RobotParams; gkParams: GoalkeeperParams } {
   return {
-    params: { ...t.params },
-    gkParams: {
-      ...DEFAULT_GK_PARAMS,
-      kickSpeed:     t.params.shootingSpeed,
-      rotationSpeed: t.params.rotationSpeed,
-      fieldOfView:   t.params.fieldOfView,
-    },
+    params:   { ...t.params },
+    gkParams: { ...t.gkParams },
   }
+}
+
+// ----------------------------------------------------------------
+// IMPORT a robocup-sim tuning snapshot.
+// The sim's "export" copies { params, gkParams, team } as JSON (raw values —
+// radians for angles). This merges any params/gkParams it recognises onto an
+// existing team setup, so a build tuned in the sim reproduces here exactly.
+// Only known numeric keys are copied, so extra/garbage fields are ignored.
+// The pasted value must already be parsed (JSON.parse throws are handled by the
+// caller, which shows the error to the user).
+// ----------------------------------------------------------------
+export function applySimSnapshot(base: TeamSetup, snapshot: unknown): TeamSetup {
+  if (!snapshot || typeof snapshot !== 'object') return base
+  const snap     = snapshot as Record<string, unknown>
+  const params   = { ...base.params }
+  const gkParams = { ...base.gkParams }
+
+  const sp = snap.params as Record<string, unknown> | undefined
+  if (sp && typeof sp === 'object') {
+    for (const k of Object.keys(DEFAULT_PARAMS) as (keyof RobotParams)[]) {
+      const v = sp[k]
+      if (typeof v === 'number' && Number.isFinite(v)) params[k] = v
+    }
+  }
+  const sg = snap.gkParams as Record<string, unknown> | undefined
+  if (sg && typeof sg === 'object') {
+    for (const k of Object.keys(DEFAULT_GK_PARAMS) as (keyof GoalkeeperParams)[]) {
+      const v = sg[k]
+      if (typeof v === 'number' && Number.isFinite(v)) gkParams[k] = v
+    }
+  }
+  return { ...base, params, gkParams }
+}
+
+// True when a parsed object carries at least one recognisable param group —
+// used to reject well-formed JSON that isn't actually a tuning snapshot.
+export function isSimSnapshot(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== 'object') return false
+  const s = snapshot as Record<string, unknown>
+  const hasP  = s.params   && typeof s.params   === 'object'
+  const hasGk = s.gkParams && typeof s.gkParams === 'object'
+  return Boolean(hasP || hasGk)
 }
 
 // ----------------------------------------------------------------
