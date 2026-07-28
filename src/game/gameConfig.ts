@@ -110,7 +110,7 @@ export const DURATION_OPTIONS = [60, 120, 180, 300]
 
 export function makeDefaultGameConfig(): GameConfig {
   return {
-    durationSec: 120,
+    durationSec: 300,
     useKickoff:  true,
     useTimeouts: true,
     blue: makeTeamSetup('Blue'),
